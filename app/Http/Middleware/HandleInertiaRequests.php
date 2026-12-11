@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Models\ApprovalRequest;
+use App\Models\Branch;
+use App\Models\ServiceRequest;
+use App\Support\TenantContext;
+use Illuminate\Http\Request;
+use Inertia\Middleware;
+
+class HandleInertiaRequests extends Middleware
+{
+    protected $rootView = 'app';
+
+    public function version(Request $request): ?string
+    {
+        return parent::version($request);
+    }
+
+    public function share(Request $request): array
+    {
+        $user = $request->user();
+        $organization = $user ? TenantContext::organization($request) : null;
+        $branches = $user ? Branch::where('organization_id', $user->organization_id)->get() : collect();
+        $activeBranchId = $user ? TenantContext::activeBranchId($request) : null;
+        $activeBranch = $user ? TenantContext::activeBranch($request) : null;
+        $branchIds = $user ? TenantContext::branchIdsScope($request) : [];
+
+        return [
+            ...parent::share($request),
+            'auth' => [
+                'user' => $user ? [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'mobile' => $user->mobile,
+                    'role' => $user->role,
+                    'can_apply_discount' => $user->can_apply_discount,
+                    'max_discount_percent' => $user->max_discount_percent,
+                    'locale' => $user->locale,
+                    'branch_id' => $user->branch_id,
+                ] : null,
+            ],
+            'tenant' => [
+                'organization' => $organization,
+                'branches' => $branches,
+                'activeBranchId' => $activeBranchId,
+                'activeBranch' => $activeBranch,
+            ],
+            'badges' => $user ? [
+                'pendingApprovals' => ApprovalRequest::where('organization_id', $user->organization_id)
+                    ->whereIn('branch_id', $branchIds)
+                    ->where('status', 'pending')
+                    ->count(),
+                'newServiceRequests' => ServiceRequest::where('organization_id', $user->organization_id)
+                    ->whereIn('branch_id', $branchIds)
+                    ->whereIn('status', ['new', 'on_the_way'])
+                    ->count(),
+            ] : ['pendingApprovals' => 0, 'newServiceRequests' => 0],
+            'locale' => $request->session()->get('locale', $user?->locale ?? 'en'),
+            'flash' => [
+                'success' => fn () => $request->session()->get('success'),
+                'error' => fn () => $request->session()->get('error'),
+            ],
+        ];
+    }
+}
