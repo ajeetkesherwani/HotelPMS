@@ -9,6 +9,7 @@ use App\Models\Guest;
 use App\Models\Invoice;
 use App\Models\Room;
 use App\Models\RoomCategory;
+use App\Models\StaffNotification;
 use App\Support\TenantContext;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -185,6 +186,8 @@ class BookingController extends Controller
                 'advance_paid' => $data['advance_paid'] ?? 0,
             ]);
         });
+
+        StaffNotification::acknowledgeEntity('booking', $booking->id, $user->id);
 
         return back()->with('success', "QR Request {$booking->booking_number} confirmed for Room {$room->room_number}.");
     }

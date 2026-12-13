@@ -3,13 +3,16 @@ import { Head, Link, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import { StatusBadge } from '@/Components/StatusBadge';
 import { useTranslation } from '@/i18n/translations';
+import { useHighlightItem } from '@/hooks/useHighlightItem';
 import { Printer, UtensilsCrossed } from 'lucide-react';
 
 export default function RoomServiceIndex({ requests }: { requests: any[] }) {
     const { t } = useTranslation();
+    const { highlightClass } = useHighlightItem();
 
     const nextStatus = (current: string) => {
-        if (current === 'new') return { status: 'on_the_way', label: 'Mark On the Way' };
+        if (current === 'new') return { status: 'in_progress', label: 'Start Preparing / In Progress' };
+        if (current === 'in_progress') return { status: 'on_the_way', label: 'Mark On the Way' };
         if (current === 'on_the_way') return { status: 'delivered', label: 'Delivered & Add to Bill' };
         if (current === 'delivered') return { status: 'done', label: 'Mark Done' };
         return null;
@@ -26,8 +29,18 @@ export default function RoomServiceIndex({ requests }: { requests: any[] }) {
                     </div>
                 ) : requests.map((req) => {
                     const next = nextStatus(req.status);
+                    const isOverdue =
+                        req.status === 'new' &&
+                        req.requested_at &&
+                        Date.now() - new Date(req.requested_at).getTime() > 5 * 60 * 1000;
                     return (
-                        <div key={req.id} className="bg-white border border-slate-200 rounded p-4 flex flex-col justify-between space-y-3">
+                        <div
+                            key={req.id}
+                            data-highlight-id={req.id}
+                            className={`bg-white border rounded p-4 flex flex-col justify-between space-y-3 ${
+                                isOverdue ? 'border-rose-500 ring-2 ring-rose-200' : 'border-slate-200'
+                            } ${highlightClass(req.id)}`}
+                        >
                             <div>
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2">
@@ -35,6 +48,11 @@ export default function RoomServiceIndex({ requests }: { requests: any[] }) {
                                         {req.kot_number && (
                                             <span className="text-[11px] font-mono bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
                                                 {req.kot_number}
+                                            </span>
+                                        )}
+                                        {isOverdue && (
+                                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-600 text-white">
+                                                Overdue &gt;5m
                                             </span>
                                         )}
                                     </div>

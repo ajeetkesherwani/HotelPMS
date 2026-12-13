@@ -3,10 +3,12 @@ import { Head, router, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import { StatusBadge } from '@/Components/StatusBadge';
 import { useTranslation } from '@/i18n/translations';
-import { CheckCircle2, Wrench } from 'lucide-react';
+import { useHighlightItem } from '@/hooks/useHighlightItem';
+import { BellOff, CheckCircle2, Sparkles, Wrench } from 'lucide-react';
 
 export default function HousekeepingIndex({ rooms, tickets, lostFounds, staff }: any) {
     const { t } = useTranslation();
+    const { highlightClass } = useHighlightItem();
     const [tab, setTab] = useState<'cleaning' | 'maintenance' | 'lost'>('cleaning');
 
     const ticketForm = useForm({
@@ -26,7 +28,8 @@ export default function HousekeepingIndex({ rooms, tickets, lostFounds, staff }:
         found_date: new Date().toISOString().slice(0, 10),
     });
 
-    const dirtyRooms = rooms.filter((r: any) => r.status === 'dirty');
+    const dirtyRooms = rooms.filter((r: any) => r.status === 'dirty' || r.housekeeping_preference === 'clean_requested');
+    const dndRooms = rooms.filter((r: any) => r.housekeeping_preference === 'dnd');
 
     return (
         <AppLayout title={t('housekeeping')}>
@@ -45,29 +48,53 @@ export default function HousekeepingIndex({ rooms, tickets, lostFounds, staff }:
             </div>
 
             {tab === 'cleaning' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {dirtyRooms.length === 0 ? (
-                        <div className="col-span-full bg-white border border-slate-200 rounded p-8 text-center text-xs text-slate-500">
-                            All rooms are clean and ready!
+                <div className="space-y-4">
+                    {dndRooms.length > 0 && (
+                        <div className="bg-rose-50 border border-rose-200 rounded p-3 flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-bold text-rose-800 flex items-center gap-1">
+                                <BellOff className="w-3.5 h-3.5" /> Do Not Disturb Active:
+                            </span>
+                            {dndRooms.map((r: any) => (
+                                <span key={r.id} className="px-2 py-0.5 bg-white border border-rose-200 rounded font-semibold text-rose-700">
+                                    Room {r.room_number}
+                                </span>
+                            ))}
                         </div>
-                    ) : dirtyRooms.map((r: any) => (
-                        <div key={r.id} className="bg-white border border-orange-200 rounded p-4 flex flex-col justify-between gap-3">
-                            <div>
-                                <div className="flex items-center justify-between">
-                                    <span className="text-lg font-bold text-slate-900">Room {r.room_number}</span>
-                                    <StatusBadge status="dirty" />
-                                </div>
-                                <div className="text-xs text-slate-500 mt-1">{r.category?.name} · Floor {r.floor}</div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        {dirtyRooms.length === 0 ? (
+                            <div className="col-span-full bg-white border border-slate-200 rounded p-8 text-center text-xs text-slate-500">
+                                All rooms are clean and ready!
                             </div>
-                            <button
-                                onClick={() => router.post(`/housekeeping/rooms/${r.id}/clean`)}
-                                className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded flex items-center justify-center gap-1.5"
+                        ) : dirtyRooms.map((r: any) => (
+                            <div
+                                key={r.id}
+                                data-highlight-id={r.id}
+                                className={`bg-white border border-orange-200 rounded p-4 flex flex-col justify-between gap-3 ${highlightClass(r.id)}`}
                             >
-                                <CheckCircle2 className="w-4 h-4" />
-                                {t('mark_clean')}
-                            </button>
-                        </div>
-                    ))}
+                                <div>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-lg font-bold text-slate-900">Room {r.room_number}</span>
+                                        {r.housekeeping_preference === 'clean_requested' ? (
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                                <Sparkles className="w-3 h-3" /> Guest Requested
+                                            </span>
+                                        ) : (
+                                            <StatusBadge status="dirty" />
+                                        )}
+                                    </div>
+                                    <div className="text-xs text-slate-500 mt-1">{r.category?.name} · Floor {r.floor}</div>
+                                </div>
+                                <button
+                                    onClick={() => router.post(`/housekeeping/rooms/${r.id}/clean`)}
+                                    className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded flex items-center justify-center gap-1.5"
+                                >
+                                    <CheckCircle2 className="w-4 h-4" />
+                                    {t('mark_clean')}
+                                </button>
+                            </div>
+                        ))}
+                    </div>
                 </div>
             )}
 

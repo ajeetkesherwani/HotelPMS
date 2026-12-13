@@ -6,6 +6,7 @@ use App\Models\ApprovalRequest;
 use App\Models\Branch;
 use App\Models\CashDrawerShift;
 use App\Models\Invoice;
+use App\Models\StaffNotification;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -134,6 +135,8 @@ class BillingController extends Controller
             'reviewed_by' => $user->id,
             'reviewed_at' => now(),
         ]);
+
+        StaffNotification::acknowledgeEntity('approval', $approval->id, $user->id);
 
         if ($approval->booking) {
             $approval->booking->update([

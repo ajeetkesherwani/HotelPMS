@@ -3,9 +3,11 @@ import { Head, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import { StatusBadge } from '@/Components/StatusBadge';
 import { useTranslation } from '@/i18n/translations';
+import { useHighlightItem } from '@/hooks/useHighlightItem';
 
 export default function ApprovalsIndex({ approvals }: { approvals: any[] }) {
     const { t } = useTranslation();
+    const { highlightClass } = useHighlightItem();
 
     return (
         <AppLayout title={t('approvals')}>
@@ -25,7 +27,7 @@ export default function ApprovalsIndex({ approvals }: { approvals: any[] }) {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                         {approvals.map((a) => (
-                            <tr key={a.id}>
+                            <tr key={a.id} data-highlight-id={a.id} className={highlightClass(a.id)}>
                                 <td className="px-4 py-2.5">
                                     <div className="font-mono font-semibold">{a.booking?.booking_number}</div>
                                     <div className="text-slate-500">{a.booking?.guest?.name}</div>

@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Branch;
 use App\Models\FolioCharge;
 use App\Models\ServiceRequest;
+use App\Models\StaffNotification;
+use App\Services\WebPushService;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -33,7 +35,7 @@ class ServiceRequestController extends Controller
         abort_unless($serviceRequest->organization_id === $user->organization_id, 403);
 
         $data = $request->validate([
-            'status' => ['required', 'in:new,on_the_way,delivered,done'],
+            'status' => ['required', 'in:new,in_progress,on_the_way,delivered,done'],
         ]);
 
         // When moving to delivered/done and it has a billable amount, post to folio if not already posted
@@ -75,6 +77,29 @@ class ServiceRequestController extends Controller
             'assigned_to' => $serviceRequest->assigned_to ?? $user->id,
             'completed_at' => $data['status'] === 'done' ? now() : null,
         ]);
+
+        if ($data['status'] !== 'new') {
+            StaffNotification::acknowledgeEntity('service_request', $serviceRequest->id, $user->id);
+        }
+
+        if ($serviceRequest->booking_id) {
+            $serviceRequest->loadMissing('room');
+            $roomNo = $serviceRequest->room?->room_number ?? '';
+            $statusMsg = match ($data['status']) {
+                'in_progress' => "Room {$roomNo}: Your {$serviceRequest->type} request is now in progress / kitchen!",
+                'on_the_way' => "Room {$roomNo}: Your {$serviceRequest->type} order is on the way!",
+                'delivered' => "Room {$roomNo}: Your {$serviceRequest->type} order has been delivered.",
+                'done' => "Room {$roomNo}: Your request is complete.",
+                default => "Room {$roomNo}: Request status updated.",
+            };
+            app(WebPushService::class)->notifyGuestBooking($serviceRequest->booking_id, [
+                'title' => 'AtithiPMS Live Update',
+                'body' => $statusMsg,
+                'url' => "/g/room/{$serviceRequest->room_id}",
+                'tag' => "sr-{$serviceRequest->id}",
+                'vibrate' => [200, 100, 200],
+            ]);
+        }
 
         return back()->with('success', 'Service request updated.');
     }

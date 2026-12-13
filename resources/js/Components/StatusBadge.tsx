@@ -23,6 +23,8 @@ const STYLES: Record<string, string> = {
     rejected: 'bg-rose-50 text-rose-700 border-rose-200',
     open: 'bg-rose-50 text-rose-700 border-rose-200',
     in_progress: 'bg-amber-50 text-amber-700 border-amber-200',
+    acknowledged: 'bg-sky-50 text-sky-700 border-sky-200',
+    resolved: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     fixed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 

@@ -5,6 +5,8 @@ use App\Http\Controllers\BillingController;
 use App\Http\Controllers\BookingController;
 use App\Http\Controllers\GuestPortalController;
 use App\Http\Controllers\HousekeepingController;
+use App\Http\Controllers\MarketingController;
+use App\Http\Controllers\PushAndPwaController;
 use App\Http\Controllers\QrStudioController;
 use App\Http\Controllers\RateInventoryController;
 use App\Http\Controllers\ReportsController;
@@ -27,6 +29,13 @@ Route::prefix('g')->group(function () {
     Route::get('/room/{room}', [GuestPortalController::class, 'roomPortal'])->name('guest.room');
     Route::post('/room/{room}/verify', [GuestPortalController::class, 'verifyRoomPin'])->name('guest.room.verify');
     Route::post('/room/{room}/request', [GuestPortalController::class, 'submitRoomRequest'])->name('guest.room.request');
+    Route::post('/room/{room}/housekeeping-preference', [GuestPortalController::class, 'updateHousekeepingPreference'])->name('guest.room.hk-pref');
+    Route::post('/room/{room}/concierge', [GuestPortalController::class, 'submitConciergeRequest'])->name('guest.room.concierge');
+    Route::post('/room/{room}/push-subscribe', [PushAndPwaController::class, 'guestSubscribe'])->name('guest.room.push-subscribe');
+    Route::get('/room/{room}/realtime-status', [PushAndPwaController::class, 'guestRealtimeStatus'])->name('guest.room.realtime');
+    Route::post('/pwa/promo-opt-in', [PushAndPwaController::class, 'guestTogglePromo'])->name('guest.pwa.promo');
+    Route::post('/pwa/installed', [PushAndPwaController::class, 'guestMarkInstalled'])->name('guest.pwa.installed');
+    Route::get('/hotel/{branchCode}/home', [PushAndPwaController::class, 'hotelHome'])->name('guest.hotel.home');
 
     Route::get('/book/{branchCode}', [GuestPortalController::class, 'receptionBooking'])->name('guest.book');
     Route::post('/book/{branchCode}', [GuestPortalController::class, 'submitReceptionBooking'])->name('guest.book.submit');
@@ -39,6 +48,10 @@ Route::prefix('g')->group(function () {
 
     Route::get('/invoice/{token}', [GuestPortalController::class, 'publicInvoice'])->name('guest.invoice');
 });
+Route::get('/guest/{room}', [GuestPortalController::class, 'roomPortal'])->name('guest.room.alias');
+
+// Public Dynamic PWA Manifest
+Route::get('/api/manifest/{branchCode}', [PushAndPwaController::class, 'manifest'])->name('pwa.manifest');
 
 // Public OTA iCal Export
 Route::get('/ical/{token}.ics', [RateInventoryController::class, 'exportIcal'])->name('ical.export');
@@ -52,6 +65,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::post('/switch-branch', [AuthController::class, 'switchBranch'])->name('switch-branch');
     Route::post('/switch-locale', [AuthController::class, 'switchLocale'])->name('switch-locale');
+    Route::post('/api/staff/push-subscribe', [PushAndPwaController::class, 'staffSubscribe'])->name('staff.push-subscribe');
+    Route::get('/api/staff/realtime-feed', [PushAndPwaController::class, 'staffRealtimeFeed'])->name('staff.realtime-feed');
+    Route::post('/api/staff/notifications/{notification}/acknowledge', [PushAndPwaController::class, 'acknowledgeNotification'])->name('staff.notifications.acknowledge');
+    Route::post('/api/staff/notifications/mark-all-read', [PushAndPwaController::class, 'markAllNotificationsRead'])->name('staff.notifications.mark-all');
 
     // Housekeeping & Room Service (Accessible to Owner, Front Desk, Housekeeping)
     Route::middleware('role:owner,front_desk,housekeeping')->group(function () {
@@ -79,6 +96,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/bookings/{booking}/swap-room', [RoomBoardController::class, 'swapRoom'])->name('bookings.swap');
         Route::post('/bookings/{booking}/discount', [RoomBoardController::class, 'requestDiscount'])->name('bookings.discount');
         Route::post('/bookings/{booking}/check-out', [RoomBoardController::class, 'checkOut'])->name('bookings.checkout');
+        Route::post('/concierge/{conciergeRequest}/handle', [RoomBoardController::class, 'handleConciergeRequest'])->name('concierge.handle');
 
         Route::get('/bookings', [BookingController::class, 'index'])->name('bookings.index');
         Route::post('/bookings/group', [BookingController::class, 'storeGroup'])->name('bookings.group.store');
@@ -121,9 +139,15 @@ Route::middleware('auth')->group(function () {
         Route::get('/reports/gstr1', [ReportsController::class, 'exportGstr1'])->name('reports.gstr1');
         Route::get('/reports/form-c', [ReportsController::class, 'exportFormC'])->name('reports.form-c');
 
+        Route::get('/marketing', [MarketingController::class, 'index'])->name('marketing.index');
+        Route::post('/marketing', [MarketingController::class, 'store'])->name('marketing.store');
+        Route::post('/marketing/{campaign}/broadcast', [MarketingController::class, 'broadcast'])->name('marketing.broadcast');
+
         Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
         Route::post('/settings/branch', [SettingsController::class, 'updateBranch'])->name('settings.branch.update');
         Route::post('/settings/branches', [SettingsController::class, 'storeBranch'])->name('settings.branches.store');
         Route::post('/settings/plan', [SettingsController::class, 'updatePlan'])->name('settings.plan.update');
+        Route::post('/settings/sounds', [SettingsController::class, 'updateSounds'])->name('settings.sounds.update');
+        Route::post('/settings/sounds/upload', [SettingsController::class, 'uploadSound'])->name('settings.sounds.upload');
     });
 });

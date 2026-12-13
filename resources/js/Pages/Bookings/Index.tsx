@@ -3,10 +3,12 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import { StatusBadge } from '@/Components/StatusBadge';
 import { useTranslation } from '@/i18n/translations';
+import { useHighlightItem } from '@/hooks/useHighlightItem';
 import { Plus, Users } from 'lucide-react';
 
 export default function BookingsIndex({ bookings, availableRooms, categories }: any) {
     const { t } = useTranslation();
+    const { highlightClass } = useHighlightItem();
     const [tab, setTab] = useState<'all' | 'groups' | 'qr'>('all');
     const [groupModal, setGroupModal] = useState(false);
     const [assignRoomMap, setAssignRoomMap] = useState<Record<number, string>>({});
@@ -77,7 +79,7 @@ export default function BookingsIndex({ bookings, availableRooms, categories }: 
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                         {filtered.map((b: any) => (
-                            <tr key={b.id}>
+                            <tr key={b.id} data-highlight-id={b.id} className={highlightClass(b.id)}>
                                 <td className="px-4 py-2.5 font-mono font-semibold">{b.booking_number}</td>
                                 <td className="px-4 py-2.5">
                                     <div className="font-semibold text-slate-900">{b.is_group ? `${b.group_name} (${b.guest?.name})` : b.guest?.name}</div>

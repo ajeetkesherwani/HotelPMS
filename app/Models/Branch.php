@@ -12,6 +12,9 @@ class Branch extends Model
 
     protected $casts = [
         'weekend_days' => 'array',
+        'local_essentials' => 'array',
+        'late_checkout_2h_fee' => 'float',
+        'late_checkout_4h_fee' => 'float',
         'fb_gst_rate' => 'float',
         'fb_service_charge_rate' => 'float',
         'laundry_gst_rate' => 'float',

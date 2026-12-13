@@ -7,6 +7,8 @@ export default function PreCheckin({ booking, branch }: any) {
         id_type: booking.guest?.id_type ?? 'Aadhaar',
         id_number: booking.guest?.id_number ?? '',
         city: booking.guest?.city ?? '',
+        expected_arrival_time: booking.expected_arrival_time ?? '14:00',
+        welcome_meal_request: booking.welcome_meal_request ?? '',
         id_photo: null as File | null,
         accompanying_guests: booking.accompanying_guests ?? [],
     });
@@ -51,6 +53,31 @@ export default function PreCheckin({ booking, branch }: any) {
                         <div>
                             <label className="block font-semibold mb-1">City</label>
                             <input value={form.data.city} onChange={(e) => form.setData('city', e.target.value)} className="w-full px-3 py-2 border rounded" />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label className="block font-semibold mb-1">Expected Arrival Time (ETA)</label>
+                                <input
+                                    type="time"
+                                    value={form.data.expected_arrival_time}
+                                    onChange={(e) => form.setData('expected_arrival_time', e.target.value)}
+                                    className="w-full px-3 py-2 border rounded"
+                                />
+                            </div>
+                            <div>
+                                <label className="block font-semibold mb-1">Pre-Arrival Tea / Meal</label>
+                                <select
+                                    value={form.data.welcome_meal_request}
+                                    onChange={(e) => form.setData('welcome_meal_request', e.target.value)}
+                                    className="w-full px-3 py-2 border rounded bg-white"
+                                >
+                                    <option value="">None</option>
+                                    <option value="Masala Chai & Biscuits">Masala Chai & Biscuits</option>
+                                    <option value="Fresh Filter Coffee">Fresh Filter Coffee</option>
+                                    <option value="Welcome Thali / Lunch">Welcome Thali / Lunch</option>
+                                    <option value="Hot Dinner on Arrival">Hot Dinner on Arrival</option>
+                                </select>
+                            </div>
                         </div>
                         <div>
                             <label className="block font-semibold mb-1">Upload ID Photo (Front)</label>

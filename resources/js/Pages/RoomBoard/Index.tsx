@@ -2,18 +2,25 @@ import React, { useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import { StatusBadge } from '@/Components/StatusBadge';
+import { ExecutiveAnalytics, ExecutiveAnalyticsProps } from '@/Components/ExecutiveAnalytics';
 import { UpiQrCode } from '@/Components/UpiQrCode';
 import { useTranslation } from '@/i18n/translations';
+import { useHighlightItem } from '@/hooks/useHighlightItem';
 import {
+    AlertTriangle,
     ArrowRightLeft,
+    BellOff,
     CalendarPlus,
+    Car,
     CheckCircle2,
+    Clock,
     LogIn,
     LogOut,
     MessageCircle,
     Plus,
     QrCode,
     Search,
+    Sparkles,
     UserPlus,
     X,
 } from 'lucide-react';
@@ -23,6 +30,7 @@ interface RoomItem {
     room_number: string;
     floor: number;
     status: string;
+    housekeeping_preference?: 'normal' | 'dnd' | 'clean_requested';
     branch_id: number;
     branch_name?: string;
     category: {
@@ -60,6 +68,8 @@ interface Props {
     arrivals: any[];
     departures: any[];
     activeShift: { id: number; opening_cash: number; expected_cash: number } | null;
+    conciergeRequests?: any[];
+    executiveAnalytics?: ExecutiveAnalyticsProps | null;
 }
 
 const STATUS_STRIPE: Record<string, string> = {
@@ -70,10 +80,17 @@ const STATUS_STRIPE: Record<string, string> = {
     maintenance: 'border-l-4 border-l-slate-500 bg-slate-100/70',
 };
 
-export default function RoomBoard({ rooms, categories, arrivals, departures, activeShift }: Props) {
+export default function RoomBoard({ rooms, categories, arrivals, departures, activeShift, conciergeRequests = [], executiveAnalytics = null }: Props) {
     const { t } = useTranslation();
-    const { props } = usePage<{ tenant: { activeBranch?: { name: string; upi_id?: string; upi_name?: string } } }>();
+    const { highlightClass } = useHighlightItem();
+    const { props } = usePage<{
+        auth?: { user?: { role?: string } };
+        tenant: { activeBranch?: { name: string; upi_id?: string; upi_name?: string } };
+    }>();
     const branch = props.tenant?.activeBranch;
+    const isOwner = props.auth?.user?.role === 'owner';
+    const urgentAlerts = conciergeRequests.filter((cr) => cr.is_urgent);
+    const frontDeskTickets = conciergeRequests.filter((cr) => !cr.is_urgent);
 
     const [tab, setTab] = useState<'grid' | 'arrivals' | 'departures'>('grid');
     const [floorFilter, setFloorFilter] = useState<string>('all');
@@ -196,6 +213,105 @@ export default function RoomBoard({ rooms, categories, arrivals, departures, act
         <AppLayout title={t('room_board')}>
             <Head title={t('room_board')} />
 
+            {/* Urgent / Medical Assistance Banner */}
+            {urgentAlerts.length > 0 && (
+                <div className="mb-4 space-y-2">
+                    {urgentAlerts.map((alert) => (
+                        <div
+                            key={alert.id}
+                            className="bg-rose-600 text-white px-4 py-3 rounded shadow-sm flex flex-wrap items-center justify-between gap-3"
+                        >
+                            <div className="flex items-center gap-2.5 text-xs">
+                                <AlertTriangle className="w-5 h-5 shrink-0 animate-pulse" />
+                                <div>
+                                    <div className="font-bold uppercase tracking-wide">
+                                        URGENT / MEDICAL ASSISTANCE — Room {alert.room?.room_number} ({alert.booking?.guest?.name ?? 'Guest'})
+                                    </div>
+                                    <div className="text-rose-100">{alert.notes}</div>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2 text-xs">
+                                {alert.status === 'pending' && (
+                                    <button
+                                        onClick={() => router.post(`/concierge/${alert.id}/handle`, { action: 'acknowledge' })}
+                                        className="px-3 py-1.5 bg-white text-rose-700 font-bold rounded"
+                                    >
+                                        Acknowledge
+                                    </button>
+                                )}
+                                <button
+                                    onClick={() => router.post(`/concierge/${alert.id}/handle`, { action: 'resolve' })}
+                                    className="px-3 py-1.5 bg-slate-900 text-white font-bold rounded"
+                                >
+                                    Mark Resolved
+                                </button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* Owner-Only Executive Analytics */}
+            {isOwner && executiveAnalytics && <ExecutiveAnalytics data={executiveAnalytics} />}
+
+            {/* Front Desk Concierge & Late Check-out Queue */}
+            {frontDeskTickets.length > 0 && (
+                <div className="mb-4 bg-amber-50 border border-amber-200 rounded p-3 space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" /> Guest Concierge & Late Check-out Requests ({frontDeskTickets.length})
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {frontDeskTickets.map((cr) => {
+                            const isCheckoutOrExtend = ['late_checkout_2h', 'late_checkout_4h', 'extend_stay'].includes(cr.request_type);
+                            return (
+                                <div
+                                    key={cr.id}
+                                    data-highlight-id={`cr_${cr.id}`}
+                                    className={`bg-white border border-amber-200 rounded p-2.5 text-xs flex flex-col justify-between gap-2 ${highlightClass(`cr_${cr.id}`)}`}
+                                >
+                                    <div>
+                                        <div className="flex items-center justify-between font-bold text-slate-900">
+                                            <span>
+                                                Room {cr.room?.room_number} · {cr.booking?.guest?.name}
+                                            </span>
+                                            {cr.fee_amount > 0 && <span className="font-mono text-amber-700">₹{cr.fee_amount}</span>}
+                                        </div>
+                                        <div className="text-[11px] font-semibold text-slate-700 mt-0.5 flex items-center gap-1 capitalize">
+                                            {cr.request_type === 'cab' ? <Car className="w-3 h-3 text-sky-600" /> : <Clock className="w-3 h-3 text-amber-600" />}
+                                            {cr.request_type.replace(/_/g, ' ')}
+                                        </div>
+                                        {cr.notes && <div className="text-[11px] text-slate-500 mt-0.5">{cr.notes}</div>}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+                                        {isCheckoutOrExtend ? (
+                                            <button
+                                                onClick={() => router.post(`/concierge/${cr.id}/handle`, { action: 'approve' })}
+                                                className="flex-1 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded"
+                                            >
+                                                Approve & Add to Bill
+                                            </button>
+                                        ) : (
+                                            <button
+                                                onClick={() => router.post(`/concierge/${cr.id}/handle`, { action: 'resolve' })}
+                                                className="flex-1 py-1 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded"
+                                            >
+                                                Mark Arranged
+                                            </button>
+                                        )}
+                                        <button
+                                            onClick={() => router.post(`/concierge/${cr.id}/handle`, { action: 'reject' })}
+                                            className="px-2.5 py-1 border border-slate-300 text-slate-600 rounded font-semibold"
+                                        >
+                                            Decline
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
             {/* Top Action & KPI Strip */}
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -298,6 +414,7 @@ export default function RoomBoard({ rooms, categories, arrivals, departures, act
                     {filteredRooms.map((room) => (
                         <div
                             key={room.id}
+                            data-highlight-id={room.id}
                             onClick={() => {
                                 if (room.status === 'available') {
                                     openNewBooking(room.id);
@@ -307,7 +424,7 @@ export default function RoomBoard({ rooms, categories, arrivals, departures, act
                             }}
                             className={`border border-slate-200 rounded p-3.5 cursor-pointer hover:shadow-md transition-all flex flex-col justify-between min-h-[148px] ${
                                 STATUS_STRIPE[room.status] ?? 'bg-white'
-                            }`}
+                            } ${highlightClass(room.id)}`}
                         >
                             <div>
                                 <div className="flex items-start justify-between gap-2">
@@ -319,6 +436,16 @@ export default function RoomBoard({ rooms, categories, arrivals, departures, act
                                     </div>
                                     <StatusBadge status={room.status} />
                                 </div>
+                                {room.housekeeping_preference === 'dnd' && (
+                                    <div className="mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold uppercase">
+                                        <BellOff className="w-3 h-3" /> Do Not Disturb
+                                    </div>
+                                )}
+                                {room.housekeeping_preference === 'clean_requested' && (
+                                    <div className="mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold uppercase">
+                                        <Sparkles className="w-3 h-3" /> Clean Room Req
+                                    </div>
+                                )}
 
                                 {room.active_booking ? (
                                     <div className="mt-3 pt-2.5 border-t border-slate-100">
@@ -377,6 +504,13 @@ export default function RoomBoard({ rooms, categories, arrivals, departures, act
                                     <td className="px-4 py-2.5">
                                         <div className="font-semibold text-slate-900">{b.guest?.name}</div>
                                         <div className="text-slate-500">{b.guest?.mobile}</div>
+                                        {(b.expected_arrival_time || b.welcome_meal_request) && (
+                                            <div className="text-[11px] text-indigo-700 font-medium mt-0.5">
+                                                {b.expected_arrival_time ? `ETA: ${b.expected_arrival_time}` : ''}
+                                                {b.expected_arrival_time && b.welcome_meal_request ? ' · ' : ''}
+                                                {b.welcome_meal_request ? `Meal: ${b.welcome_meal_request}` : ''}
+                                            </div>
+                                        )}
                                     </td>
                                     <td className="px-4 py-2.5">{b.booking_rooms?.map((br: any) => br.room?.room_number).join(', ')}</td>
                                     <td className="px-4 py-2.5"><StatusBadge status={b.status} /></td>

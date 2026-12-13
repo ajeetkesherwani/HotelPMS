@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Branch;
+use App\Models\NotificationSoundSetting;
 use App\Models\Organization;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
@@ -19,6 +20,7 @@ class SettingsController extends Controller
         return Inertia::render('Settings/Index', [
             'organization' => $organization,
             'activeBranch' => $activeBranch,
+            'soundSettings' => NotificationSoundSetting::forBranch($user->organization_id, $activeBranch->id),
         ]);
     }
 
@@ -37,6 +39,8 @@ class SettingsController extends Controller
             'gstin' => ['nullable', 'string', 'max:20'],
             'checkin_time' => ['required', 'string', 'max:10'],
             'checkout_time' => ['required', 'string', 'max:10'],
+            'late_checkout_2h_fee' => ['nullable', 'numeric', 'min:0'],
+            'late_checkout_4h_fee' => ['nullable', 'numeric', 'min:0'],
             'weekend_days' => ['required', 'array'],
             'fb_gst_rate' => ['required', 'numeric', 'min:0', 'max:28'],
             'fb_service_charge_rate' => ['required', 'numeric', 'min:0', 'max:20'],
@@ -106,5 +110,64 @@ class SettingsController extends Controller
         ]);
 
         return back()->with('success', "Subscription updated to " . strtoupper($plan) . " plan.");
+    }
+
+    public function updateSounds(Request $request)
+    {
+        $user = $request->user();
+        $branch = TenantContext::activeBranch($request);
+
+        $data = $request->validate([
+            'master_enabled' => ['required', 'boolean'],
+            'quiet_hours_enabled' => ['required', 'boolean'],
+            'quiet_hours_start' => ['required', 'string', 'max:10'],
+            'quiet_hours_end' => ['required', 'string', 'max:10'],
+            'event_configs' => ['required', 'array'],
+        ]);
+
+        NotificationSoundSetting::updateOrCreate(
+            [
+                'organization_id' => $user->organization_id,
+                'branch_id' => $branch->id,
+            ],
+            $data
+        );
+
+        return back()->with('success', 'Notification sound & ringtone settings saved.');
+    }
+
+    public function uploadSound(Request $request)
+    {
+        $user = $request->user();
+        $branch = TenantContext::activeBranch($request);
+
+        $data = $request->validate([
+            'event_type' => ['required', 'in:FOOD_ORDER,HOUSEKEEPING_REQUEST,NEW_BOOKING,CONCIERGE_APPROVAL,EMERGENCY_SOS'],
+            'audio' => ['required', 'file', 'mimes:mp3,wav,mpeg', 'max:512'],
+        ]);
+
+        $path = $request->file('audio')->store('sounds', 'public');
+        $url = '/storage/' . $path;
+
+        $current = NotificationSoundSetting::forBranch($user->organization_id, $branch->id);
+        $configs = $current['event_configs'];
+        $configs[$data['event_type']]['custom_audio_url'] = $url;
+        $configs[$data['event_type']]['sound'] = 'custom';
+
+        NotificationSoundSetting::updateOrCreate(
+            [
+                'organization_id' => $user->organization_id,
+                'branch_id' => $branch->id,
+            ],
+            [
+                'master_enabled' => $current['master_enabled'],
+                'quiet_hours_enabled' => $current['quiet_hours_enabled'],
+                'quiet_hours_start' => $current['quiet_hours_start'],
+                'quiet_hours_end' => $current['quiet_hours_end'],
+                'event_configs' => $configs,
+            ]
+        );
+
+        return response()->json(['url' => $url]);
     }
 }

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\ApprovalRequest;
 use App\Models\Branch;
+use App\Models\NotificationSoundSetting;
 use App\Models\ServiceRequest;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
@@ -59,6 +60,8 @@ class HandleInertiaRequests extends Middleware
                     ->count(),
             ] : ['pendingApprovals' => 0, 'newServiceRequests' => 0],
             'locale' => $request->session()->get('locale', $user?->locale ?? 'en'),
+            'vapidPublicKey' => config('services.webpush.public_key'),
+            'soundSettings' => $user ? NotificationSoundSetting::forBranch($user->organization_id, $activeBranch?->id ?? $user->branch_id) : null,
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

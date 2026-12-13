@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\LostFound;
 use App\Models\MaintenanceTicket;
 use App\Models\Room;
+use App\Models\StaffNotification;
 use App\Models\User;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
@@ -51,7 +52,11 @@ class HousekeepingController extends Controller
     public function markRoomClean(Request $request, Room $room)
     {
         abort_unless($room->organization_id === $request->user()->organization_id, 403);
-        $room->update(['status' => 'available']);
+        $room->update([
+            'status' => $room->status === 'dirty' ? 'available' : $room->status,
+            'housekeeping_preference' => 'normal',
+        ]);
+        StaffNotification::acknowledgeEntity('room', $room->id, $request->user()->id);
 
         return back()->with('success', "Room {$room->room_number} marked Clean & Ready.");
     }
