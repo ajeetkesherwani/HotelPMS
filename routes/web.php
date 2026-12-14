@@ -75,11 +75,15 @@ Route::middleware('auth')->group(function () {
         Route::get('/housekeeping', [HousekeepingController::class, 'index'])->name('housekeeping.index');
         Route::post('/housekeeping/rooms/{room}/clean', [HousekeepingController::class, 'markRoomClean'])->name('housekeeping.clean');
         Route::post('/housekeeping/tickets', [HousekeepingController::class, 'storeTicket'])->name('housekeeping.tickets.store');
+        Route::post('/housekeeping/tickets/{ticket}/assign', [HousekeepingController::class, 'assignTicket'])->name('housekeeping.tickets.assign');
+        Route::post('/housekeeping/tickets/{ticket}/claim', [HousekeepingController::class, 'claimTicket'])->name('housekeeping.tickets.claim');
         Route::patch('/housekeeping/tickets/{ticket}', [HousekeepingController::class, 'updateTicket'])->name('housekeeping.tickets.update');
         Route::post('/housekeeping/lost-found', [HousekeepingController::class, 'storeLostFound'])->name('housekeeping.lost-found.store');
         Route::post('/housekeeping/lost-found/{lostFound}/return', [HousekeepingController::class, 'returnLostFound'])->name('housekeeping.lost-found.return');
 
         Route::get('/room-service', [ServiceRequestController::class, 'index'])->name('room-service.index');
+        Route::post('/room-service/{serviceRequest}/assign', [ServiceRequestController::class, 'assign'])->name('room-service.assign');
+        Route::post('/room-service/{serviceRequest}/claim', [ServiceRequestController::class, 'claim'])->name('room-service.claim');
         Route::patch('/room-service/{serviceRequest}', [ServiceRequestController::class, 'updateStatus'])->name('room-service.update');
         Route::get('/room-service/{serviceRequest}/kot', [ServiceRequestController::class, 'printKot'])->name('room-service.kot');
     });

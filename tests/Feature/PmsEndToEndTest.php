@@ -123,4 +123,35 @@ class PmsEndToEndTest extends TestCase
             ->assertStatus(200)
             ->assertSee('Elena Rostova');
     }
+
+    public function test_staff_task_assignment_claim_sla_and_analytics(): void
+    {
+        $owner = User::where('email', 'owner@rajwadahotels.in')->firstOrFail();
+        $hk = User::where('email', 'hk@rajwadahotels.in')->firstOrFail();
+
+        $sr = ServiceRequest::where('status', 'new')->firstOrFail();
+
+        // Owner assigns task to housekeeping staff
+        $this->actingAs($owner)->post("/room-service/{$sr->id}/assign", [
+            'assigned_to' => $hk->id,
+        ])->assertRedirect();
+
+        $sr->refresh();
+        $this->assertEquals($hk->id, $sr->assigned_to);
+        $this->assertNotNull($sr->assigned_at);
+
+        // Staff claims/starts and completes task
+        $this->actingAs($hk)->post("/room-service/{$sr->id}/claim")->assertRedirect();
+        $sr->refresh();
+        $this->assertNotNull($sr->started_at);
+        $this->assertEquals('on_the_way', $sr->status);
+
+        $this->actingAs($hk)->patch("/room-service/{$sr->id}", ['status' => 'done'])->assertRedirect();
+        $sr->refresh();
+        $this->assertEquals('done', $sr->status);
+        $this->assertNotNull($sr->completed_at);
+
+        // Reports page includes staffSlaAnalytics
+        $this->actingAs($owner)->get('/reports?range=today&category=all')->assertStatus(200);
+    }
 }

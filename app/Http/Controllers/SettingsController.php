@@ -45,6 +45,11 @@ class SettingsController extends Controller
             'fb_gst_rate' => ['required', 'numeric', 'min:0', 'max:28'],
             'fb_service_charge_rate' => ['required', 'numeric', 'min:0', 'max:20'],
             'laundry_gst_rate' => ['required', 'numeric', 'min:0', 'max:28'],
+            'auto_assign_tasks' => ['boolean'],
+            'sla_amenity_minutes' => ['nullable', 'integer', 'min:1', 'max:240'],
+            'sla_food_minutes' => ['nullable', 'integer', 'min:1', 'max:240'],
+            'sla_housekeeping_minutes' => ['nullable', 'integer', 'min:1', 'max:240'],
+            'sla_maintenance_minutes' => ['nullable', 'integer', 'min:1', 'max:1440'],
             'logo' => ['nullable', 'image', 'max:2048'],
         ]);
 

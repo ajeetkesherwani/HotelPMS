@@ -70,6 +70,7 @@ interface Props {
     activeShift: { id: number; opening_cash: number; expected_cash: number } | null;
     conciergeRequests?: any[];
     executiveAnalytics?: ExecutiveAnalyticsProps | null;
+    slaSummary?: { avg_response_mins: number; avg_completion_mins: number; on_time_sla_pct: number; active_count: number; overdue_count: number } | null;
 }
 
 const STATUS_STRIPE: Record<string, string> = {
@@ -80,7 +81,7 @@ const STATUS_STRIPE: Record<string, string> = {
     maintenance: 'border-l-4 border-l-slate-500 bg-slate-100/70',
 };
 
-export default function RoomBoard({ rooms, categories, arrivals, departures, activeShift, conciergeRequests = [], executiveAnalytics = null }: Props) {
+export default function RoomBoard({ rooms, categories, arrivals, departures, activeShift, conciergeRequests = [], executiveAnalytics = null, slaSummary = null }: Props) {
     const { t } = useTranslation();
     const { highlightClass } = useHighlightItem();
     const { props } = usePage<{
@@ -251,8 +252,23 @@ export default function RoomBoard({ rooms, categories, arrivals, departures, act
                 </div>
             )}
 
-            {/* Owner-Only Executive Analytics */}
+            {/* Owner-Only Executive Analytics & Live SLA Summary */}
             {isOwner && executiveAnalytics && <ExecutiveAnalytics data={executiveAnalytics} />}
+            {isOwner && slaSummary && (
+                <div className="mb-4 bg-white border border-slate-200 rounded p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-amber-600" /> Today&apos;s Staff SLA &amp; Turnaround Summary
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 font-mono">
+                        <span>Avg Response: <strong>{slaSummary.avg_response_mins}m</strong></span>
+                        <span>Avg Completion: <strong>{slaSummary.avg_completion_mins}m</strong></span>
+                        <span className="text-emerald-700">On-Time SLA: <strong>{slaSummary.on_time_sla_pct}%</strong></span>
+                        <span className={slaSummary.overdue_count > 0 ? 'text-rose-600 font-bold' : 'text-slate-600'}>
+                            Active: {slaSummary.active_count} ({slaSummary.overdue_count} overdue)
+                        </span>
+                    </div>
+                </div>
+            )}
 
             {/* Front Desk Concierge & Late Check-out Queue */}
             {frontDeskTickets.length > 0 && (

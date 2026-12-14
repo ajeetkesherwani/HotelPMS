@@ -6,6 +6,8 @@ use App\Models\Branch;
 use App\Models\FolioCharge;
 use App\Models\ServiceRequest;
 use App\Models\StaffNotification;
+use App\Models\User;
+use App\Services\StaffTaskService;
 use App\Services\WebPushService;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
@@ -18,15 +20,70 @@ class ServiceRequestController extends Controller
         $user = $request->user();
         $branchIds = TenantContext::branchIdsScope($request);
 
-        $requests = ServiceRequest::with(['room', 'booking.guest', 'assignee'])
+        $requests = ServiceRequest::with(['room', 'booking.guest', 'assignee', 'assignedBy'])
             ->where('organization_id', $user->organization_id)
             ->whereIn('branch_id', $branchIds)
             ->latest('id')
             ->get();
 
+        $onDutyStaff = StaffTaskService::getOnDutyStaffWithWorkload($user->organization_id, $branchIds);
+
         return Inertia::render('RoomService/Index', [
             'requests' => $requests,
+            'onDutyStaff' => $onDutyStaff,
         ]);
+    }
+
+    public function assign(Request $request, ServiceRequest $serviceRequest)
+    {
+        $user = $request->user();
+        abort_unless($serviceRequest->organization_id === $user->organization_id, 403);
+
+        $data = $request->validate([
+            'assigned_to' => ['required', 'exists:users,id'],
+        ]);
+
+        $staff = User::where('organization_id', $user->organization_id)->findOrFail($data['assigned_to']);
+
+        $serviceRequest->update([
+            'assigned_to' => $staff->id,
+            'assigned_by_user_id' => $user->id,
+            'assigned_at' => now(),
+        ]);
+
+        $serviceRequest->loadMissing('room');
+        StaffNotification::emit([
+            'organization_id' => $serviceRequest->organization_id,
+            'branch_id' => $serviceRequest->branch_id,
+            'target_roles' => [$staff->role],
+            'event_type' => 'TASK_ASSIGNED',
+            'title' => "Assigned to {$staff->name} · Room {$serviceRequest->room?->room_number}",
+            'message' => ucfirst(str_replace('_', ' ', $serviceRequest->type)) . ' request assigned.',
+            'room_number' => $serviceRequest->room?->room_number,
+            'entity_type' => 'service_request',
+            'entity_id' => $serviceRequest->id,
+            'redirect_url' => "/room-service?highlight={$serviceRequest->id}",
+        ]);
+
+        return back()->with('success', "Task assigned to {$staff->name}.");
+    }
+
+    public function claim(Request $request, ServiceRequest $serviceRequest)
+    {
+        $user = $request->user();
+        abort_unless($serviceRequest->organization_id === $user->organization_id, 403);
+
+        $serviceRequest->update([
+            'assigned_to' => $user->id,
+            'assigned_by_user_id' => $user->id,
+            'assigned_at' => $serviceRequest->assigned_at ?? now(),
+            'started_at' => $serviceRequest->started_at ?? now(),
+            'status' => $serviceRequest->status === 'new' ? 'on_the_way' : $serviceRequest->status,
+        ]);
+
+        StaffNotification::acknowledgeEntity('service_request', $serviceRequest->id, $user->id);
+
+        return back()->with('success', 'Task claimed and started.');
     }
 
     public function updateStatus(Request $request, ServiceRequest $serviceRequest)
@@ -72,10 +129,20 @@ class ServiceRequestController extends Controller
             ]);
         }
 
+        $isStarting = in_array($data['status'], ['in_progress', 'on_the_way'], true);
+        $isCompleting = in_array($data['status'], ['delivered', 'done'], true);
+        $now = now();
+        $createdAt = $serviceRequest->requested_at ?? $serviceRequest->created_at;
+        $slaMinutes = (int) ($serviceRequest->sla_target_minutes ?: 20);
+        $breached = $serviceRequest->is_sla_breached || ($isCompleting && $createdAt && $createdAt->diffInMinutes($now) > $slaMinutes);
+
         $serviceRequest->update([
             'status' => $data['status'],
             'assigned_to' => $serviceRequest->assigned_to ?? $user->id,
-            'completed_at' => $data['status'] === 'done' ? now() : null,
+            'assigned_at' => $serviceRequest->assigned_at ?? $now,
+            'started_at' => $serviceRequest->started_at ?? ($isStarting || $isCompleting ? $now : null),
+            'completed_at' => $data['status'] === 'done' ? $now : ($data['status'] === 'delivered' ? ($serviceRequest->completed_at ?? $now) : null),
+            'is_sla_breached' => $breached,
         ]);
 
         if ($data['status'] !== 'new') {

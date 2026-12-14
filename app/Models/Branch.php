@@ -19,6 +19,7 @@ class Branch extends Model
         'fb_service_charge_rate' => 'float',
         'laundry_gst_rate' => 'float',
         'is_active' => 'boolean',
+        'auto_assign_tasks' => 'boolean',
     ];
 
     public function organization(): BelongsTo

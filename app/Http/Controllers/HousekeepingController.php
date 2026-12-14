@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\LostFound;
 use App\Models\MaintenanceTicket;
 use App\Models\Room;
+use App\Models\ServiceRequest;
 use App\Models\StaffNotification;
 use App\Models\User;
+use App\Services\StaffTaskService;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -25,7 +27,7 @@ class HousekeepingController extends Controller
             ->orderBy('room_number')
             ->get();
 
-        $tickets = MaintenanceTicket::with(['room', 'assignee'])
+        $tickets = MaintenanceTicket::with(['room', 'assignee', 'assignedBy'])
             ->where('organization_id', $user->organization_id)
             ->whereIn('branch_id', $branchIds)
             ->latest('id')
@@ -41,11 +43,23 @@ class HousekeepingController extends Controller
             ->whereIn('branch_id', $branchIds)
             ->get(['id', 'name', 'role']);
 
+        $onDutyStaff = StaffTaskService::getOnDutyStaffWithWorkload($user->organization_id, $branchIds);
+
+        $myServiceRequests = ServiceRequest::with(['room', 'booking.guest'])
+            ->where('organization_id', $user->organization_id)
+            ->whereIn('branch_id', $branchIds)
+            ->where('assigned_to', $user->id)
+            ->whereNotIn('status', ['done'])
+            ->latest('id')
+            ->get();
+
         return Inertia::render('Housekeeping/Index', [
             'rooms' => $rooms,
             'tickets' => $tickets,
             'lostFounds' => $lostFounds,
             'staff' => $staff,
+            'onDutyStaff' => $onDutyStaff,
+            'myServiceRequests' => $myServiceRequests,
         ]);
     }
 
@@ -75,20 +89,65 @@ class HousekeepingController extends Controller
             'repair_cost' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        MaintenanceTicket::create([
+        $slaMinutes = StaffTaskService::slaTargetForType($branch, 'maintenance');
+
+        $ticket = MaintenanceTicket::create([
             ...$data,
             'organization_id' => $user->organization_id,
             'branch_id' => $branch->id,
             'status' => 'open',
             'repair_cost' => $data['repair_cost'] ?? 0,
             'reported_at' => now(),
+            'assigned_by_user_id' => ! empty($data['assigned_to']) ? $user->id : null,
+            'assigned_at' => ! empty($data['assigned_to']) ? now() : null,
+            'sla_target_minutes' => $slaMinutes,
         ]);
+
+        if (empty($data['assigned_to'])) {
+            StaffTaskService::autoAssignMaintenanceTicket($ticket);
+        }
 
         if ($data['priority'] === 'high') {
             Room::where('id', $data['room_id'])->update(['status' => 'maintenance']);
         }
 
         return back()->with('success', 'Maintenance ticket created.');
+    }
+
+    public function assignTicket(Request $request, MaintenanceTicket $ticket)
+    {
+        $user = $request->user();
+        abort_unless($ticket->organization_id === $user->organization_id, 403);
+
+        $data = $request->validate([
+            'assigned_to' => ['required', 'exists:users,id'],
+        ]);
+
+        $staff = User::where('organization_id', $user->organization_id)->findOrFail($data['assigned_to']);
+
+        $ticket->update([
+            'assigned_to' => $staff->id,
+            'assigned_by_user_id' => $user->id,
+            'assigned_at' => now(),
+        ]);
+
+        return back()->with('success', "Ticket assigned to {$staff->name}.");
+    }
+
+    public function claimTicket(Request $request, MaintenanceTicket $ticket)
+    {
+        $user = $request->user();
+        abort_unless($ticket->organization_id === $user->organization_id, 403);
+
+        $ticket->update([
+            'assigned_to' => $user->id,
+            'assigned_by_user_id' => $user->id,
+            'assigned_at' => $ticket->assigned_at ?? now(),
+            'started_at' => $ticket->started_at ?? now(),
+            'status' => $ticket->status === 'open' ? 'in_progress' : $ticket->status,
+        ]);
+
+        return back()->with('success', 'Maintenance ticket claimed.');
     }
 
     public function updateTicket(Request $request, MaintenanceTicket $ticket)
@@ -100,10 +159,19 @@ class HousekeepingController extends Controller
             'repair_cost' => ['nullable', 'numeric', 'min:0'],
         ]);
 
+        $now = now();
+        $createdAt = $ticket->reported_at ?? $ticket->created_at;
+        $slaMinutes = (int) ($ticket->sla_target_minutes ?: 45);
+        $breached = $ticket->is_sla_breached || ($data['status'] === 'fixed' && $createdAt && $createdAt->diffInMinutes($now) > $slaMinutes);
+
         $ticket->update([
             'status' => $data['status'],
             'repair_cost' => $data['repair_cost'] ?? $ticket->repair_cost,
-            'fixed_at' => $data['status'] === 'fixed' ? now() : null,
+            'assigned_to' => $ticket->assigned_to ?? $request->user()->id,
+            'assigned_at' => $ticket->assigned_at ?? $now,
+            'started_at' => $ticket->started_at ?? ($data['status'] !== 'open' ? $now : null),
+            'fixed_at' => $data['status'] === 'fixed' ? $now : null,
+            'is_sla_breached' => $breached,
         ]);
 
         if ($data['status'] === 'fixed' && $ticket->room?->status === 'maintenance') {

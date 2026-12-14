@@ -13,7 +13,10 @@ class ServiceRequest extends Model
         'items' => 'array',
         'total_amount' => 'float',
         'requested_at' => 'datetime',
+        'assigned_at' => 'datetime',
+        'started_at' => 'datetime',
         'completed_at' => 'datetime',
+        'is_sla_breached' => 'boolean',
     ];
 
     public function room(): BelongsTo
@@ -29,5 +32,10 @@ class ServiceRequest extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    public function assignedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_by_user_id');
     }
 }

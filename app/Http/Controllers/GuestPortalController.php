@@ -137,6 +137,8 @@ class GuestPortalController extends Controller
 
         $total = collect($data['items'] ?? [])->sum(fn ($i) => ($i['price'] ?? 0) * ($i['qty'] ?? 1));
 
+        $slaMinutes = \App\Services\StaffTaskService::slaTargetForType($room->branch, $data['type']);
+
         $sr = ServiceRequest::create([
             'organization_id' => $room->organization_id,
             'branch_id' => $room->branch_id,
@@ -149,7 +151,10 @@ class GuestPortalController extends Controller
             'status' => 'new',
             'kot_number' => $data['type'] === 'food' ? 'KOT-' . random_int(100, 999) : null,
             'requested_at' => now(),
+            'sla_target_minutes' => $slaMinutes,
         ]);
+
+        \App\Services\StaffTaskService::autoAssignServiceRequest($sr);
 
         $booking = Booking::with('guest')->find($bookingId);
         $summary = collect($data['items'] ?? [])->map(fn ($i) => "{$i['qty']}x {$i['name']}")->implode(', ') ?: 'Check Room Service queue';

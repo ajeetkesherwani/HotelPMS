@@ -147,6 +147,7 @@ class StockHrController extends Controller
             'role' => ['required', 'in:front_desk,housekeeping,staff'],
             'monthly_salary' => ['required', 'numeric', 'min:0'],
             'shift' => ['required', 'in:morning,evening,night'],
+            'assigned_floor' => ['nullable', 'integer', 'min:0'],
             'can_apply_discount' => ['boolean'],
         ]);
 
@@ -160,6 +161,7 @@ class StockHrController extends Controller
             'role' => $data['role'],
             'monthly_salary' => $data['monthly_salary'],
             'shift' => $data['shift'],
+            'assigned_floor' => $data['assigned_floor'] ?? null,
             'can_apply_discount' => $data['can_apply_discount'] ?? false,
             'is_login_enabled' => $data['role'] !== 'staff' && ! empty($data['email']),
         ]);
@@ -175,6 +177,7 @@ class StockHrController extends Controller
             'date' => ['required', 'date'],
             'status' => ['required', 'in:present,half_day,absent,leave'],
             'shift' => ['required', 'in:morning,evening,night'],
+            'assigned_floor' => ['nullable', 'integer', 'min:0'],
         ]);
 
         $staff = User::where('organization_id', $user->organization_id)->findOrFail($data['user_id']);
@@ -186,6 +189,7 @@ class StockHrController extends Controller
                 'branch_id' => $staff->branch_id,
                 'status' => $data['status'],
                 'shift' => $data['shift'],
+                'assigned_floor' => $data['assigned_floor'] ?? $staff->assigned_floor,
             ]
         );
 

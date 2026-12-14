@@ -117,6 +117,10 @@ class RoomBoardController extends Controller
             ? $this->buildExecutiveAnalytics($user->organization_id, $branchIds, $rooms)
             : null;
 
+        $slaSummary = $user->role === 'owner'
+            ? \App\Services\StaffTaskService::computeStaffAnalytics($user->organization_id, $branchIds, 'today', 'all')['kpis']
+            : null;
+
         return Inertia::render('RoomBoard/Index', [
             'rooms' => $rooms,
             'categories' => $categories,
@@ -125,6 +129,7 @@ class RoomBoardController extends Controller
             'activeShift' => $activeShift,
             'conciergeRequests' => $conciergeRequests,
             'executiveAnalytics' => $executiveAnalytics,
+            'slaSummary' => $slaSummary,
         ]);
     }
 

@@ -12,7 +12,10 @@ class MaintenanceTicket extends Model
     protected $casts = [
         'repair_cost' => 'float',
         'reported_at' => 'datetime',
+        'assigned_at' => 'datetime',
+        'started_at' => 'datetime',
         'fixed_at' => 'datetime',
+        'is_sla_breached' => 'boolean',
     ];
 
     public function room(): BelongsTo
@@ -23,5 +26,10 @@ class MaintenanceTicket extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    public function assignedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_by_user_id');
     }
 }

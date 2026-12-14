@@ -1,11 +1,26 @@
 import React from 'react';
-import { Head } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import { useTranslation } from '@/i18n/translations';
-import { Download, Printer, Star } from 'lucide-react';
+import { Clock, Download, Printer, Star } from 'lucide-react';
 
-export default function ReportsIndex({ occupancyPct, totalRooms, occupiedRooms, revenueBreakdown, paymentModes, sourceSplit, bookings, feedbacks }: any) {
+export default function ReportsIndex({
+    occupancyPct,
+    totalRooms,
+    occupiedRooms,
+    revenueBreakdown,
+    paymentModes,
+    sourceSplit,
+    bookings,
+    feedbacks,
+    staffSlaAnalytics,
+    slaFilters,
+}: any) {
     const { t } = useTranslation();
+
+    const updateSlaFilter = (patch: { range?: string; category?: string }) => {
+        router.get('/reports', { ...slaFilters, ...patch }, { preserveState: true, preserveScroll: true });
+    };
 
     return (
         <AppLayout title={t('reports')}>
@@ -83,6 +98,109 @@ export default function ReportsIndex({ occupancyPct, totalRooms, occupiedRooms, 
                     </div>
                 </div>
             </div>
+
+            {/* Staff Service & SLA Performance Analytics */}
+            {staffSlaAnalytics && (
+                <div className="bg-white border border-slate-200 rounded p-4 mb-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                                <Clock className="w-4 h-4 text-amber-600" /> Staff Service &amp; SLA Turnaround Time (TAT) Analytics
+                            </h2>
+                            <p className="text-xs text-slate-500">Response speed, completion time, and on-time SLA compliance per staff member</p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <select
+                                value={slaFilters?.range ?? 'this_month'}
+                                onChange={(e) => updateSlaFilter({ range: e.target.value })}
+                                className="px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                            >
+                                <option value="today">Today</option>
+                                <option value="last_7_days">Last 7 Days</option>
+                                <option value="this_month">This Month</option>
+                            </select>
+                            <select
+                                value={slaFilters?.category ?? 'all'}
+                                onChange={(e) => updateSlaFilter({ category: e.target.value })}
+                                className="px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                            >
+                                <option value="all">All Categories</option>
+                                <option value="food">Food Delivery</option>
+                                <option value="amenity">Amenities</option>
+                                <option value="housekeeping">Room Cleaning</option>
+                                <option value="maintenance">Maintenance</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="p-3 border border-slate-200 rounded bg-slate-50">
+                            <div className="text-[11px] text-slate-500">Avg. Response Time</div>
+                            <div className="text-xl font-bold font-mono text-slate-900 mt-0.5">{staffSlaAnalytics.kpis.avg_response_mins} min</div>
+                        </div>
+                        <div className="p-3 border border-slate-200 rounded bg-slate-50">
+                            <div className="text-[11px] text-slate-500">Avg. Completion Time</div>
+                            <div className="text-xl font-bold font-mono text-slate-900 mt-0.5">{staffSlaAnalytics.kpis.avg_completion_mins} min</div>
+                        </div>
+                        <div className="p-3 border border-slate-200 rounded bg-slate-50">
+                            <div className="text-[11px] text-slate-500">Overall SLA On-Time %</div>
+                            <div className="text-xl font-bold font-mono text-emerald-700 mt-0.5">{staffSlaAnalytics.kpis.on_time_sla_pct}%</div>
+                        </div>
+                        <div className="p-3 border border-slate-200 rounded bg-slate-50">
+                            <div className="text-[11px] text-slate-500">Active / Overdue Tasks</div>
+                            <div className="text-xl font-bold font-mono mt-0.5">
+                                <span className="text-slate-900">{staffSlaAnalytics.kpis.active_count}</span>
+                                {' / '}
+                                <span className={staffSlaAnalytics.kpis.overdue_count > 0 ? 'text-rose-600' : 'text-emerald-700'}>
+                                    {staffSlaAnalytics.kpis.overdue_count} overdue
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="overflow-x-auto border border-slate-200 rounded">
+                        <table className="w-full text-xs text-left">
+                            <thead className="bg-slate-50 border-b border-slate-200 uppercase text-[11px] text-slate-600">
+                                <tr>
+                                    <th className="px-3 py-2">Staff Name &amp; Role</th>
+                                    <th className="px-3 py-2 text-right">Assigned</th>
+                                    <th className="px-3 py-2 text-right">Completed</th>
+                                    <th className="px-3 py-2 text-right">Avg. TAT (mins)</th>
+                                    <th className="px-3 py-2 text-right">Fastest / Slowest</th>
+                                    <th className="px-3 py-2">On-Time SLA %</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {staffSlaAnalytics.leaderboard.length === 0 ? (
+                                    <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">No assigned staff tasks in this period.</td></tr>
+                                ) : staffSlaAnalytics.leaderboard.map((row: any) => (
+                                    <tr key={row.staff_id}>
+                                        <td className="px-3 py-2">
+                                            <div className="font-semibold text-slate-900">{row.staff_name}</div>
+                                            <div className="text-[10px] uppercase text-slate-500">{row.staff_role.replace('_', ' ')}</div>
+                                        </td>
+                                        <td className="px-3 py-2 text-right font-mono">{row.assigned_count}</td>
+                                        <td className="px-3 py-2 text-right font-mono font-bold">{row.completed_count}</td>
+                                        <td className="px-3 py-2 text-right font-mono">{row.avg_completion_mins}m</td>
+                                        <td className="px-3 py-2 text-right font-mono">{row.fastest_mins}m / {row.slowest_mins}m</td>
+                                        <td className="px-3 py-2">
+                                            <div className="flex items-center gap-2">
+                                                <div className="w-24 h-2 bg-slate-200 rounded overflow-hidden">
+                                                    <div
+                                                        className={`h-full ${row.on_time_pct >= 85 ? 'bg-emerald-600' : row.on_time_pct >= 65 ? 'bg-amber-500' : 'bg-rose-600'}`}
+                                                        style={{ width: `${row.on_time_pct}%` }}
+                                                    />
+                                                </div>
+                                                <span className="font-mono font-bold">{row.on_time_pct}%</span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
 
             {/* Police Guest Register */}
             <div className="bg-white border border-slate-200 rounded overflow-x-auto">

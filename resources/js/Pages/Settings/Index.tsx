@@ -82,6 +82,11 @@ export default function SettingsIndex({ organization, activeBranch, soundSetting
         fb_gst_rate: activeBranch?.fb_gst_rate ?? 5,
         fb_service_charge_rate: activeBranch?.fb_service_charge_rate ?? 5,
         laundry_gst_rate: activeBranch?.laundry_gst_rate ?? 18,
+        auto_assign_tasks: activeBranch?.auto_assign_tasks ?? false,
+        sla_amenity_minutes: activeBranch?.sla_amenity_minutes ?? 10,
+        sla_food_minutes: activeBranch?.sla_food_minutes ?? 30,
+        sla_housekeeping_minutes: activeBranch?.sla_housekeeping_minutes ?? 25,
+        sla_maintenance_minutes: activeBranch?.sla_maintenance_minutes ?? 45,
         logo: null as File | null,
     });
 
@@ -384,6 +389,41 @@ export default function SettingsIndex({ organization, activeBranch, soundSetting
                         <div>
                             <label className="block font-semibold mb-1">Laundry GST %</label>
                             <input type="number" step="0.5" value={branchForm.data.laundry_gst_rate} onChange={(e) => branchForm.setData('laundry_gst_rate', Number(e.target.value))} className="w-full px-2.5 py-1.5 border rounded" />
+                        </div>
+                    </div>
+
+                    <div className="border-t pt-3 space-y-3">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <div className="font-bold text-slate-900">Staff Task Auto-Assignment &amp; SLA Targets</div>
+                                <div className="text-slate-500">Automatically assign incoming Room QR requests &amp; tickets to floor/least-busy on-duty staff.</div>
+                            </div>
+                            <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={branchForm.data.auto_assign_tasks}
+                                    onChange={(e) => branchForm.setData('auto_assign_tasks', e.target.checked)}
+                                />
+                                Enable Auto-Assign
+                            </label>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            <div>
+                                <label className="block font-semibold mb-1">Amenities SLA (min)</label>
+                                <input type="number" min="1" value={branchForm.data.sla_amenity_minutes} onChange={(e) => branchForm.setData('sla_amenity_minutes', Number(e.target.value))} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
+                            <div>
+                                <label className="block font-semibold mb-1">Room Cleaning SLA (min)</label>
+                                <input type="number" min="1" value={branchForm.data.sla_housekeeping_minutes} onChange={(e) => branchForm.setData('sla_housekeeping_minutes', Number(e.target.value))} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
+                            <div>
+                                <label className="block font-semibold mb-1">Food Delivery SLA (min)</label>
+                                <input type="number" min="1" value={branchForm.data.sla_food_minutes} onChange={(e) => branchForm.setData('sla_food_minutes', Number(e.target.value))} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
+                            <div>
+                                <label className="block font-semibold mb-1">Maintenance SLA (min)</label>
+                                <input type="number" min="1" value={branchForm.data.sla_maintenance_minutes} onChange={(e) => branchForm.setData('sla_maintenance_minutes', Number(e.target.value))} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
                         </div>
                     </div>
 

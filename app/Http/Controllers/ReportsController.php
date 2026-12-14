@@ -62,6 +62,15 @@ class ReportsController extends Controller
 
         $sourceSplit = $bookings->groupBy('source')->map->count();
 
+        $range = $request->query('range', 'this_month');
+        $category = $request->query('category', 'all');
+        $staffSlaAnalytics = \App\Services\StaffTaskService::computeStaffAnalytics(
+            $user->organization_id,
+            $branchIds,
+            $range,
+            $category
+        );
+
         return Inertia::render('Reports/Index', [
             'occupancyPct' => round(($occupiedRooms / $totalRooms) * 100),
             'totalRooms' => $rooms->count(),
@@ -71,6 +80,8 @@ class ReportsController extends Controller
             'sourceSplit' => $sourceSplit,
             'bookings' => $bookings,
             'feedbacks' => $feedbacks,
+            'staffSlaAnalytics' => $staffSlaAnalytics,
+            'slaFilters' => ['range' => $range, 'category' => $category],
         ]);
     }
 
