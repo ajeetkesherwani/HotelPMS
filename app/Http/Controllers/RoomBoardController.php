@@ -262,6 +262,9 @@ class RoomBoardController extends Controller
     public function storeBooking(Request $request)
     {
         $user = $request->user();
+        if (\App\Services\PlanEnforcementService::isSuspended($user->organization_id)) {
+            return back()->with('error', 'Account is suspended. Please renew your subscription to create bookings.');
+        }
         $branch = TenantContext::activeBranch($request);
 
         $data = $request->validate([
@@ -709,6 +712,15 @@ class RoomBoardController extends Controller
             'tag' => "invoice-{$invoice->id}",
             'vibrate' => [200, 100, 200],
         ]);
+
+        if ($booking->feedback_token) {
+            app(WebPushService::class)->notifyGuestBooking($booking->id, [
+                'title' => 'Rate Your Stay',
+                'body' => 'We hope you enjoyed your stay! Tap to share a quick rating.',
+                'url' => "/review/{$booking->feedback_token}",
+                'tag' => "review-{$booking->id}",
+            ]);
+        }
 
         return redirect()->route('invoices.show', $invoice->id)->with('success', 'Checked out! GST Tax Invoice generated and room marked Dirty/Cleaning.');
     }

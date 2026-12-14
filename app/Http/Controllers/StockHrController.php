@@ -137,6 +137,9 @@ class StockHrController extends Controller
     public function storeStaff(Request $request)
     {
         $user = $request->user();
+        if ($err = \App\Services\PlanEnforcementService::checkQuota($user->organization_id, 'staff', 1)) {
+            return back()->with('error', $err);
+        }
         $branch = TenantContext::activeBranch($request);
 
         $data = $request->validate([
@@ -226,5 +229,59 @@ class StockHrController extends Controller
         );
 
         return back()->with('success', "Salary marked paid for {$staff->name}.");
+    }
+
+    public function clockOut(Request $request)
+    {
+        $user = $request->user();
+        $openSr = \App\Models\ServiceRequest::where('assigned_to', $user->id)
+            ->whereNotIn('status', ['done'])
+            ->get();
+        $openMt = \App\Models\MaintenanceTicket::where('assigned_to', $user->id)
+            ->whereNotIn('status', ['fixed'])
+            ->get();
+
+        $totalOpen = $openSr->count() + $openMt->count();
+        if ($totalOpen > 0 && ! $request->boolean('force_handover')) {
+            return back()->with('error', "You still have {$totalOpen} open task(s). Please complete them or confirm handover to Front Desk.");
+        }
+
+        if ($totalOpen > 0 && $request->boolean('force_handover')) {
+            foreach ($openSr as $sr) {
+                $sr->update([
+                    'assigned_to' => null,
+                    'assigned_by_user_id' => null,
+                    'assigned_at' => null,
+                    'started_at' => null,
+                    'status' => 'new',
+                    'escalation_level' => 0,
+                    'pass_reason' => 'Shift ended handover',
+                ]);
+            }
+            foreach ($openMt as $mt) {
+                $mt->update([
+                    'assigned_to' => null,
+                    'assigned_by_user_id' => null,
+                    'assigned_at' => null,
+                    'started_at' => null,
+                    'status' => 'open',
+                    'escalation_level' => 0,
+                    'pass_reason' => 'Shift ended handover',
+                ]);
+            }
+            \App\Models\StaffNotification::emit([
+                'organization_id' => $user->organization_id,
+                'branch_id' => $user->branch_id,
+                'target_roles' => ['front_desk', 'owner'],
+                'event_type' => 'CONCIERGE_APPROVAL',
+                'title' => "Shift Handover · {$user->name}",
+                'message' => "{$totalOpen} open task(s) handed over to Front Desk at shift end.",
+                'entity_type' => 'staff',
+                'entity_id' => $user->id,
+                'redirect_url' => '/room-service',
+            ]);
+        }
+
+        return back()->with('success', 'Shift ended cleanly.');
     }
 }

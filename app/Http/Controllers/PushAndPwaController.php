@@ -48,10 +48,17 @@ class PushAndPwaController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    public function cronCheckEscalations()
+    {
+        $result = \App\Services\EscalationEngineService::evaluate();
+        return response()->json(['ok' => true, ...$result]);
+    }
+
     public function staffRealtimeFeed(Request $request)
     {
         $user = $request->user();
         $branchIds = TenantContext::branchIdsScope($request);
+        \App\Services\EscalationEngineService::evaluate($user->organization_id, $branchIds);
         $overdueCutoff = now()->subMinutes(5);
 
         $serviceRequests = ServiceRequest::with(['room', 'booking.guest'])
@@ -110,6 +117,20 @@ class PushAndPwaController extends Controller
                 'key' => "sr_{$sr['id']}",
                 'eventType' => $sr['type'] === 'food' ? 'FOOD_ORDER' : 'HOUSEKEEPING_REQUEST',
             ];
+        }
+        $escalatedNotifications = StaffNotification::where('organization_id', $user->organization_id)
+            ->whereIn('branch_id', $branchIds)
+            ->where('is_acknowledged', false)
+            ->whereIn('event_type', ['STAFF_REMINDER', 'RECEPTION_ESCALATION'])
+            ->get();
+
+        foreach ($escalatedNotifications as $en) {
+            if (in_array($user->role, $en->target_roles ?? [], true)) {
+                $activeEvents[] = [
+                    'key' => "esc_{$en->id}",
+                    'eventType' => $en->event_type,
+                ];
+            }
         }
         if (in_array($user->role, ['owner', 'front_desk'], true)) {
             foreach ($conciergeRequests->where('status', 'pending') as $cr) {
@@ -352,11 +373,16 @@ class PushAndPwaController extends Controller
             ? (GuestDevice::where('booking_id', $booking->id)->value('promo_opt_in') ?? true)
             : true;
 
+        $galleryImages = \App\Models\HotelGalleryImage::where('branch_id', $branch->id)
+            ->orderBy('sort_order')
+            ->get();
+
         return Inertia::render('Guest/HotelHome', [
             'branch' => $branch,
             'pastBooking' => $booking,
             'offers' => $offers,
             'promoOptIn' => (bool) $promoOptIn,
+            'galleryImages' => $galleryImages,
         ]);
     }
 }

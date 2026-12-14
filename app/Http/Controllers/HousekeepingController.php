@@ -129,7 +129,13 @@ class HousekeepingController extends Controller
             'assigned_to' => $staff->id,
             'assigned_by_user_id' => $user->id,
             'assigned_at' => now(),
+            'escalation_level' => 0,
+            'last_alerted_at' => now(),
+            'is_escalated_to_reception' => false,
+            'pass_reason' => null,
         ]);
+
+        StaffNotification::acknowledgeEntity('maintenance_ticket', $ticket->id, $user->id);
 
         return back()->with('success', "Ticket assigned to {$staff->name}.");
     }
@@ -147,7 +153,47 @@ class HousekeepingController extends Controller
             'status' => $ticket->status === 'open' ? 'in_progress' : $ticket->status,
         ]);
 
+        StaffNotification::acknowledgeEntity('maintenance_ticket', $ticket->id, $user->id);
+
         return back()->with('success', 'Maintenance ticket claimed.');
+    }
+
+    public function passTicket(Request $request, MaintenanceTicket $ticket)
+    {
+        $user = $request->user();
+        abort_unless($ticket->organization_id === $user->organization_id, 403);
+
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:200'],
+        ]);
+
+        $ticket->update([
+            'assigned_to' => null,
+            'assigned_by_user_id' => null,
+            'assigned_at' => null,
+            'started_at' => null,
+            'status' => 'open',
+            'escalation_level' => 0,
+            'pass_reason' => $data['reason'],
+        ]);
+
+        $ticket->loadMissing('room');
+        $roomNo = $ticket->room?->room_number ?? '?';
+
+        StaffNotification::emit([
+            'organization_id' => $ticket->organization_id,
+            'branch_id' => $ticket->branch_id,
+            'target_roles' => ['front_desk', 'owner'],
+            'event_type' => 'CONCIERGE_APPROVAL',
+            'title' => "Ticket Passed by {$user->name} · Room {$roomNo}",
+            'message' => "{$ticket->title} — Reason: {$data['reason']}",
+            'room_number' => $roomNo,
+            'entity_type' => 'maintenance_ticket',
+            'entity_id' => $ticket->id,
+            'redirect_url' => '/housekeeping',
+        ]);
+
+        return back()->with('success', 'Maintenance ticket returned to Front Desk.');
     }
 
     public function updateTicket(Request $request, MaintenanceTicket $ticket)

@@ -53,6 +53,20 @@ class NotificationSoundSetting extends Model
                 'repeat_mode' => 'continuous',
                 'custom_audio_url' => null,
             ],
+            'STAFF_REMINDER' => [
+                'enabled' => true,
+                'sound' => 'double-chime',
+                'volume' => 95,
+                'repeat_mode' => 'repeat_30s',
+                'custom_audio_url' => null,
+            ],
+            'RECEPTION_ESCALATION' => [
+                'enabled' => true,
+                'sound' => 'urgent-pulse',
+                'volume' => 100,
+                'repeat_mode' => 'continuous',
+                'custom_audio_url' => null,
+            ],
         ];
     }
 

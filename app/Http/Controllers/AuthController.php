@@ -40,6 +40,10 @@ class AuthController extends Controller
             $request->session()->put('active_branch_id', $user->branch_id);
         }
 
+        if ($user->is_super_admin) {
+            return redirect()->route('superadmin.index');
+        }
+
         if ($user->role === 'housekeeping') {
             return redirect()->route('housekeeping.index');
         }

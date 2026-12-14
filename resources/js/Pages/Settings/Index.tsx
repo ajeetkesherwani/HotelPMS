@@ -87,6 +87,13 @@ export default function SettingsIndex({ organization, activeBranch, soundSetting
         sla_food_minutes: activeBranch?.sla_food_minutes ?? 30,
         sla_housekeeping_minutes: activeBranch?.sla_housekeeping_minutes ?? 25,
         sla_maintenance_minutes: activeBranch?.sla_maintenance_minutes ?? 45,
+        staff_reminder_delay_minutes: activeBranch?.staff_reminder_delay_minutes ?? 5,
+        reception_escalation_delay_minutes: activeBranch?.reception_escalation_delay_minutes ?? 15,
+        google_review_url: activeBranch?.google_review_url ?? '',
+        instagram_url: activeBranch?.instagram_url ?? '',
+        facebook_url: activeBranch?.facebook_url ?? '',
+        youtube_url: activeBranch?.youtube_url ?? '',
+        website_url: activeBranch?.website_url ?? '',
         logo: null as File | null,
     });
 
@@ -101,7 +108,7 @@ export default function SettingsIndex({ organization, activeBranch, soundSetting
         <AppLayout title={t('settings')}>
             <Head title={t('settings')} />
 
-            <div className="flex items-center gap-1 bg-white border border-slate-200 p-1 rounded w-fit mb-4 text-xs font-semibold">
+            <div className="flex flex-wrap items-center gap-1 bg-white border border-slate-200 p-1 rounded w-fit mb-4 text-xs font-semibold">
                 <button
                     onClick={() => setTab('property')}
                     className={`px-3.5 py-1.5 rounded ${tab === 'property' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
@@ -114,6 +121,18 @@ export default function SettingsIndex({ organization, activeBranch, soundSetting
                 >
                     <Volume2 className="w-3.5 h-3.5" /> Sounds &amp; Alerts
                 </button>
+                <a
+                    href="/dashboard/settings/facilities"
+                    className="px-3.5 py-1.5 rounded text-slate-600 hover:bg-slate-100"
+                >
+                    Facilities &amp; Amenities
+                </a>
+                <a
+                    href="/dashboard/settings/gallery"
+                    className="px-3.5 py-1.5 rounded text-slate-600 hover:bg-slate-100"
+                >
+                    Photo Gallery
+                </a>
             </div>
 
             {tab === 'sounds' && (
@@ -424,6 +443,40 @@ export default function SettingsIndex({ organization, activeBranch, soundSetting
                                 <label className="block font-semibold mb-1">Maintenance SLA (min)</label>
                                 <input type="number" min="1" value={branchForm.data.sla_maintenance_minutes} onChange={(e) => branchForm.setData('sla_maintenance_minutes', Number(e.target.value))} className="w-full px-2.5 py-1.5 border rounded" />
                             </div>
+                            <div>
+                                <label className="block font-semibold mb-1">Staff Reminder Delay (min)</label>
+                                <input type="number" min="1" value={branchForm.data.staff_reminder_delay_minutes} onChange={(e) => branchForm.setData('staff_reminder_delay_minutes', Number(e.target.value))} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
+                            <div>
+                                <label className="block font-semibold mb-1">Reception Escalation Delay (min)</label>
+                                <input type="number" min="1" value={branchForm.data.reception_escalation_delay_minutes} onChange={(e) => branchForm.setData('reception_escalation_delay_minutes', Number(e.target.value))} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="border-t pt-3 space-y-2.5">
+                        <div className="font-bold text-slate-900">Social &amp; Google Maps Review Links (Optional)</div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="sm:col-span-2">
+                                <label className="block font-semibold mb-1">Google Maps Review URL</label>
+                                <input type="url" placeholder="https://g.page/r/..." value={branchForm.data.google_review_url} onChange={(e) => branchForm.setData('google_review_url', e.target.value)} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
+                            <div>
+                                <label className="block font-semibold mb-1">Instagram URL</label>
+                                <input type="url" placeholder="https://instagram.com/..." value={branchForm.data.instagram_url} onChange={(e) => branchForm.setData('instagram_url', e.target.value)} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
+                            <div>
+                                <label className="block font-semibold mb-1">Facebook URL</label>
+                                <input type="url" placeholder="https://facebook.com/..." value={branchForm.data.facebook_url} onChange={(e) => branchForm.setData('facebook_url', e.target.value)} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
+                            <div>
+                                <label className="block font-semibold mb-1">YouTube URL</label>
+                                <input type="url" placeholder="https://youtube.com/..." value={branchForm.data.youtube_url} onChange={(e) => branchForm.setData('youtube_url', e.target.value)} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
+                            <div>
+                                <label className="block font-semibold mb-1">Website URL</label>
+                                <input type="url" placeholder="https://yourhotel.com" value={branchForm.data.website_url} onChange={(e) => branchForm.setData('website_url', e.target.value)} className="w-full px-2.5 py-1.5 border rounded" />
+                            </div>
                         </div>
                     </div>
 
@@ -438,25 +491,18 @@ export default function SettingsIndex({ organization, activeBranch, soundSetting
                 {/* SaaS Subscription & Add Branch */}
                 <div className="space-y-4">
                     <div className="bg-white border border-slate-200 rounded p-4 space-y-3">
-                        <div className="font-bold text-sm text-slate-900">SaaS Subscription & Feature Gating</div>
-                        <div className="text-slate-600">
-                            Current Plan: <span className="font-bold uppercase text-amber-700">{organization.subscription_plan}</span>
+                        <div className="font-bold text-sm text-slate-900">Active Subscription &amp; Plan Limits</div>
+                        <div className="text-slate-600 space-y-0.5">
+                            <div>Current Plan: <span className="font-bold uppercase text-amber-700">{organization.subscription_plan}</span></div>
                             <div>Max Rooms: {organization.max_rooms} · Max Branches: {organization.max_branches}</div>
                             <div>Valid Until: {organization.plan_valid_until}</div>
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            {['free_trial', 'starter', 'pro', 'enterprise'].map((plan) => (
-                                <button
-                                    key={plan}
-                                    onClick={() => router.post('/settings/plan', { subscription_plan: plan })}
-                                    className={`py-1.5 px-2 rounded border font-semibold uppercase text-[11px] ${
-                                        organization.subscription_plan === plan ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700'
-                                    }`}
-                                >
-                                    {plan.replace('_', ' ')}
-                                </button>
-                            ))}
-                        </div>
+                        <a
+                            href="/dashboard/subscription"
+                            className="block w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 text-white text-center font-semibold rounded"
+                        >
+                            Manage / Upgrade Subscription →
+                        </a>
                     </div>
 
                     <form onSubmit={(e) => { e.preventDefault(); newBranchForm.post('/settings/branches', { onSuccess: () => newBranchForm.reset() }); }} className="bg-white border border-slate-200 rounded p-4 space-y-2.5">

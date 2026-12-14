@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { QRCodeSVG } from 'qrcode.react';
-import { StatusBadge } from '@/Components/StatusBadge';
+import { GallerySlider } from '@/Components/GallerySlider';
+import { SocialLinksBar } from '@/Components/SocialLinksBar';
 import HotelHome from './HotelHome';
 import { isIosSafari, registerAndSubscribePush } from '@/lib/pushClient';
 import {
@@ -20,29 +21,18 @@ import {
     Download,
     Droplets,
     MapPin,
-    Moon,
     PhoneCall,
     QrCode,
     Receipt,
     Share,
     ShoppingBag,
     Sparkles,
-    Sun,
     Utensils,
     Wifi,
     X,
 } from 'lucide-react';
 
-type TabType = 'home' | 'food' | 'amenities' | 'info';
-
-function getAmenityIcon(name: string) {
-    const n = name.toLowerCase();
-    if (n.includes('water')) return Droplets;
-    if (n.includes('towel') || n.includes('bath')) return Bath;
-    if (n.includes('pillow') || n.includes('bed') || n.includes('blanket')) return BedDouble;
-    if (n.includes('dental') || n.includes('brush') || n.includes('kit')) return Sparkles;
-    return Coffee;
-}
+type TabType = 'home' | 'food' | 'facilities' | 'info';
 
 export default function RoomPortal({
     room,
@@ -53,12 +43,16 @@ export default function RoomPortal({
     offers = [],
     promoOptIn = true,
     guestName,
+    bookingId,
     checkOutDate,
-    menuItems,
-    amenities,
-    requests,
+    menuItems = [],
+    amenities = [],
+    requests = [],
     conciergeRequests = [],
     localEssentials = [],
+    mealPlan = 'EP',
+    facilities = [],
+    galleryImages = [],
     liveBill,
 }: any) {
     const { props } = usePage<{ flash?: { success?: string }; vapidPublicKey?: string }>();
@@ -67,7 +61,7 @@ export default function RoomPortal({
     const [cart, setCart] = useState<Record<number, number>>({});
     const [amenityCart, setAmenityCart] = useState<Record<number, number>>({});
     const [copiedWifi, setCopiedWifi] = useState(false);
-    const [showWifiQr, setShowWifiQr] = useState(false);
+    const [wifiModalOpen, setWifiModalOpen] = useState(false);
     const [folioModalOpen, setFolioModalOpen] = useState(false);
     const [lateCheckoutOpen, setLateCheckoutOpen] = useState(false);
     const [cabModalOpen, setCabModalOpen] = useState(false);
@@ -85,10 +79,39 @@ export default function RoomPortal({
     const [cabType, setCabType] = useState('Airport / Station Transfer');
     const [cabPickupTime, setCabPickupTime] = useState('10:00');
     const [cabDestination, setCabDestination] = useState('');
+    const [expandedBuffetId, setExpandedBuffetId] = useState<number | null>(null);
+    const [facilitySlotTarget, setFacilitySlotTarget] = useState<any>(null);
+    const [slotTime, setSlotTime] = useState('18:00');
+    const [slotGuests, setSlotGuests] = useState(2);
+
+    const isBuffetIncludedInPlan = (tag?: string) => {
+        if (!tag || tag === 'NONE') return false;
+        if (mealPlan === 'AP') return ['BREAKFAST', 'LUNCH', 'DINNER'].includes(tag);
+        if (mealPlan === 'MAP') return ['BREAKFAST', 'DINNER'].includes(tag);
+        if (mealPlan === 'CP') return tag === 'BREAKFAST';
+        return false;
+    };
+
+    const isServingNow = (start?: string, end?: string) => {
+        if (!start || !end) return false;
+        const now = new Date();
+        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        return hhmm >= start && hhmm <= end;
+    };
+
+    const buffetItems = useMemo(() => menuItems.filter((m: any) => m.item_type === 'BUFFET'), [menuItems]);
+    const alaCarteItems = useMemo(() => menuItems.filter((m: any) => m.item_type !== 'BUFFET'), [menuItems]);
 
     const pinForm = useForm({ pin: '' });
 
-    // Capture Android/Chrome beforeinstallprompt for PWA
+    const [liveServiceRequests, setLiveServiceRequests] = useState<any[]>(requests);
+    const [liveConciergeRequests, setLiveConciergeRequests] = useState<any[]>(conciergeRequests);
+    const [liveHkPref, setLiveHkPref] = useState<string>(room.housekeeping_preference ?? 'normal');
+
+    useEffect(() => { setLiveServiceRequests(requests); }, [requests]);
+    useEffect(() => { setLiveConciergeRequests(conciergeRequests); }, [conciergeRequests]);
+    useEffect(() => { setLiveHkPref(room.housekeeping_preference ?? 'normal'); }, [room.housekeeping_preference]);
+
     useEffect(() => {
         const handler = (e: Event) => {
             e.preventDefault();
@@ -98,132 +121,90 @@ export default function RoomPortal({
         return () => window.removeEventListener('beforeinstallprompt', handler);
     }, []);
 
-    // Live sync every 6s when verified + vibration & toast on status change
     useEffect(() => {
         if (!verified) return;
-        const initMap: Record<string, string> = {};
-        (requests ?? []).forEach((r: any) => (initMap[`sr_${r.id}`] = r.status));
-        (conciergeRequests ?? []).forEach((c: any) => (initMap[`cr_${c.id}`] = c.status));
-        if (Object.keys(statusMapRef.current).length === 0) {
-            statusMapRef.current = initMap;
-        }
-
-        const pollGuest = async () => {
+        const poll = async () => {
             try {
-                const res = await fetch(`/g/room/${room.id}/realtime-status`, { headers: { Accept: 'application/json' } });
+                const res = await fetch(`/g/room/${room.id}/realtime-status`);
                 if (!res.ok) return;
                 const data = await res.json();
-                let changed = false;
-
-                (data.requests ?? []).forEach((r: any) => {
-                    const prev = statusMapRef.current[`sr_${r.id}`];
-                    if (prev && prev !== r.status) {
-                        changed = true;
-                        setLiveToast(`Order Update: Your ${r.type} request is now ${r.status.replace(/_/g, ' ')}!`);
+                if (Array.isArray(data.serviceRequests)) {
+                    for (const sr of data.serviceRequests) {
+                        const prev = statusMapRef.current[`sr_${sr.id}`];
+                        if (prev && prev !== sr.status) {
+                            const msg = sr.status === 'on_the_way'
+                                ? `Your ${sr.type} order is on the way!`
+                                : sr.status === 'in_progress'
+                                ? `Your ${sr.type} request is being prepared.`
+                                : sr.status === 'delivered' || sr.status === 'done'
+                                ? `Your ${sr.type} order has been delivered.`
+                                : null;
+                            if (msg) {
+                                setLiveToast(msg);
+                                setTimeout(() => setLiveToast(null), 5000);
+                            }
+                        }
+                        statusMapRef.current[`sr_${sr.id}`] = sr.status;
                     }
-                    statusMapRef.current[`sr_${r.id}`] = r.status;
-                });
-
-                (data.conciergeRequests ?? []).forEach((c: any) => {
-                    const prev = statusMapRef.current[`cr_${c.id}`];
-                    if (prev && prev !== c.status) {
-                        changed = true;
-                        setLiveToast(`Concierge Update: Your request was ${c.status}!`);
-                    }
-                    statusMapRef.current[`cr_${c.id}`] = c.status;
-                });
-
-                if (data.bookingStatus === 'checked_out') {
-                    changed = true;
+                    setLiveServiceRequests(data.serviceRequests);
                 }
-
-                if (changed) {
-                    navigator.vibrate?.([200, 100, 200]);
-                    setTimeout(() => setLiveToast(null), 6000);
-                    router.reload({ only: ['requests', 'conciergeRequests', 'liveBill', 'room', 'hasActiveGuest', 'checkedOutBooking', 'offers'] });
+                if (Array.isArray(data.conciergeRequests)) {
+                    setLiveConciergeRequests(data.conciergeRequests);
+                }
+                if (data.housekeeping_preference) {
+                    setLiveHkPref(data.housekeeping_preference);
                 }
             } catch {
-                // Ignore transient errors
+                // ignore
             }
         };
-
-        const timer = setInterval(pollGuest, 6000);
+        poll();
+        const timer = setInterval(poll, 10000);
         return () => clearInterval(timer);
     }, [verified, room.id]);
 
     const enableGuestPush = async () => {
-        if (!props.vapidPublicKey) return;
-        try {
-            const sub = await registerAndSubscribePush(props.vapidPublicKey, `/g/room/${room.id}/push-subscribe`);
-            if (sub) {
-                setPushEnabled(true);
-                localStorage.setItem(`atithi_guest_push_${room.id}`, '1');
-                setLiveToast('Live notifications enabled! We will alert you when your order is on the way.');
-                setTimeout(() => setLiveToast(null), 5000);
-            }
-        } catch {
-            // Ignore
+        const key = props.vapidPublicKey;
+        if (!key) return;
+        const ok = await registerAndSubscribePush(
+            `/g/room/${room.id}/push-subscribe`,
+            key,
+            { booking_id: bookingId, promo_opt_in: true }
+        );
+        if (ok) {
+            localStorage.setItem(`atithi_guest_push_${room.id}`, '1');
+            setPushEnabled(true);
+            setLiveToast('Live room alerts enabled!');
+            setTimeout(() => setLiveToast(null), 4000);
         }
     };
 
-    const handleInstallPwa = async () => {
+    const handleInstallApp = async () => {
         if (deferredPrompt) {
             deferredPrompt.prompt();
-            const choice = await deferredPrompt.userChoice;
-            if (choice.outcome === 'accepted') {
-                setDeferredPrompt(null);
-                setPwaBannerDismissed(true);
-                fetch('/g/pwa/installed', { method: 'POST' }).catch(() => {});
-            }
+            await deferredPrompt.userChoice;
+            setDeferredPrompt(null);
+            const csrf = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement)?.content;
+            fetch('/g/pwa/installed', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}) },
+                body: JSON.stringify({ booking_id: bookingId }),
+            }).catch(() => {});
+            setPwaBannerDismissed(true);
         } else if (isIosSafari()) {
             setShowIosGuide(true);
         }
     };
 
-    // Time-aware context
-    const hour = new Date().getHours();
-    const timeContext = useMemo(() => {
-        if (hour < 11) {
-            return {
-                greeting: 'Good Morning',
-                icon: Sun,
-                badge: 'Morning Specials',
-                ctaTitle: 'Breakfast & Morning Chai',
-                ctaSubtitle: 'Hot breakfast & fresh tea delivered to your room',
-                action: () => {
-                    setFoodFilter('Breakfast');
-                    setTab('food');
-                },
-            };
-        }
-        if (hour < 22) {
-            return {
-                greeting: hour < 17 ? 'Good Afternoon' : 'Good Evening',
-                icon: Sparkles,
-                badge: 'Afternoon Refresh',
-                ctaTitle: 'Housekeeping & Fresh Towels',
-                ctaSubtitle: 'Tap for quick room refresh or complimentary items',
-                action: () => setTab('amenities'),
-            };
-        }
-        return {
-            greeting: 'Good Night',
-            icon: Moon,
-            badge: 'Late-Night Service',
-            ctaTitle: 'Late-Night Menu & Beverages',
-            ctaSubtitle: 'Warm snacks & drinks available till midnight',
-            action: () => {
-                setFoodFilter('All');
-                setTab('food');
-            },
-        };
-    }, [hour]);
-
-    const activeServiceRequests = useMemo(
-        () => (requests ?? []).filter((r: any) => ['new', 'in_progress', 'on_the_way'].includes(r.status)),
-        [requests]
+    const categories = useMemo(
+        () => ['All', ...Array.from(new Set(alaCarteItems.map((m: any) => m.category)))],
+        [alaCarteItems]
     );
-    const trackedRequest = activeServiceRequests[0] ?? null;
+
+    const filteredMenu = useMemo(
+        () => (foodFilter === 'All' ? alaCarteItems : alaCarteItems.filter((m: any) => m.category === foodFilter)),
+        [alaCarteItems, foodFilter]
+    );
 
     const addToCart = (id: number, delta: number) => {
         setCart((prev) => {
@@ -234,30 +215,27 @@ export default function RoomPortal({
         });
     };
 
+    const cartItems = Object.entries(cart).map(([id, qty]) => {
+        const item = menuItems.find((m: any) => m.id === Number(id));
+        return item ? { name: item.name, qty, price: item.price } : null;
+    }).filter(Boolean) as { name: string; qty: number; price: number }[];
+    const cartTotal = cartItems.reduce((sum, i) => sum + i.price * i.qty, 0);
+    const totalCartCount = cartItems.reduce((sum, i) => sum + i.qty, 0);
+
     const addAmenityQty = (id: number, delta: number) => {
         setAmenityCart((prev) => {
-            const next = Math.max(0, Math.min(10, (prev[id] ?? 0) + delta));
+            const next = Math.max(0, (prev[id] ?? 0) + delta);
             const copy = { ...prev, [id]: next };
             if (next === 0) delete copy[id];
             return copy;
         });
     };
 
-    const cartItems = Object.entries(cart)
-        .map(([id, qty]) => {
-            const item = menuItems.find((m: any) => m.id === Number(id));
-            return item ? { name: item.name, qty, price: item.price } : null;
-        })
-        .filter(Boolean) as { name: string; qty: number; price: number }[];
-    const cartTotal = cartItems.reduce((sum, i) => sum + i.price * i.qty, 0);
-
-    const selectedAmenities = Object.entries(amenityCart)
-        .map(([id, qty]) => {
-            const item = amenities.find((a: any) => a.id === Number(id));
-            return item ? { name: item.name, qty, price: item.is_free ? 0 : Number(item.price || 0) } : null;
-        })
-        .filter(Boolean) as { name: string; qty: number; price: number }[];
-    const totalAmenityCount = selectedAmenities.reduce((s, i) => s + i.qty, 0);
+    const amenityOrderItems = Object.entries(amenityCart).map(([id, qty]) => {
+        const item = amenities.find((a: any) => a.id === Number(id));
+        return item ? { name: item.name, qty, price: item.is_free ? 0 : Number(item.price || 0) } : null;
+    }).filter(Boolean) as { name: string; qty: number; price: number }[];
+    const totalAmenityCount = amenityOrderItems.reduce((sum, i) => sum + i.qty, 0);
 
     const submitFoodOrder = () => {
         if (cartItems.length === 0) return;
@@ -265,151 +243,178 @@ export default function RoomPortal({
     };
 
     const submitAmenityOrder = () => {
-        if (selectedAmenities.length === 0) return;
-        router.post(
-            `/g/room/${room.id}/request`,
-            { type: 'amenity', items: selectedAmenities },
-            { onSuccess: () => setAmenityCart({}) }
-        );
+        if (amenityOrderItems.length === 0) return;
+        router.post(`/g/room/${room.id}/request`, { type: 'amenity', items: amenityOrderItems }, { onSuccess: () => setAmenityCart({}) });
     };
 
-    const setHkPref = (preference: 'normal' | 'dnd' | 'clean_requested') => {
-        router.post(`/g/room/${room.id}/housekeeping-preference`, { preference }, { preserveScroll: true });
+    const toggleHousekeepingPref = (pref: 'dnd' | 'clean_requested') => {
+        const next = liveHkPref === pref ? 'normal' : pref;
+        setLiveHkPref(next);
+        router.post(`/g/room/${room.id}/housekeeping-preference`, { preference: next }, { preserveScroll: true });
     };
 
-    const submitLateCheckout = (e: React.FormEvent) => {
-        e.preventDefault();
-        router.post(
-            `/g/room/${room.id}/concierge`,
-            {
-                request_type: lateChoice,
-                details: { current_checkout: checkOutDate },
-                notes: lateNotes,
-            },
-            {
-                onSuccess: () => {
-                    setLateCheckoutOpen(false);
-                    setLateNotes('');
-                },
-            }
-        );
+    const submitLateCheckout = () => {
+        router.post(`/g/room/${room.id}/concierge`, { request_type: lateChoice, notes: lateNotes }, {
+            onSuccess: () => { setLateCheckoutOpen(false); setLateNotes(''); },
+        });
     };
 
-    const submitCabRequest = (e: React.FormEvent) => {
-        e.preventDefault();
-        router.post(
-            `/g/room/${room.id}/concierge`,
-            {
-                request_type: 'cab',
-                details: { cab_type: cabType, pickup_time: cabPickupTime, destination: cabDestination },
-                notes: `${cabType} at ${cabPickupTime}${cabDestination ? ` → ${cabDestination}` : ''}`,
-            },
-            {
-                onSuccess: () => {
-                    setCabModalOpen(false);
-                    setCabDestination('');
-                },
-            }
-        );
+    const submitCabRequest = () => {
+        router.post(`/g/room/${room.id}/concierge`, {
+            request_type: 'cab',
+            notes: `${cabType} · Pickup: ${cabPickupTime}${cabDestination ? ` · To: ${cabDestination}` : ''}`,
+        }, { onSuccess: () => { setCabModalOpen(false); setCabDestination(''); } });
     };
 
     const triggerUrgentAlert = () => {
-        router.post(
-            `/g/room/${room.id}/concierge`,
-            {
-                request_type: 'emergency',
-                notes: 'Guest pressed Urgent / Medical Assistance button from Room QR Portal.',
-            },
-            {
-                onSuccess: () => setUrgentConfirmOpen(false),
-            }
-        );
+        router.post(`/g/room/${room.id}/concierge`, {
+            request_type: 'urgent_assistance',
+            notes: 'Guest pressed Urgent / Medical Assistance button from Room QR.',
+        }, { onSuccess: () => setUrgentConfirmOpen(false) });
     };
 
-    const categories = useMemo(() => {
-        const cats = Array.from(new Set((menuItems ?? []).map((m: any) => m.category)));
-        return ['All', ...cats];
-    }, [menuItems]);
-
-    const filteredMenu = useMemo(() => {
-        if (foodFilter === 'All') return menuItems ?? [];
-        return (menuItems ?? []).filter((m: any) => m.category === foodFilter);
-    }, [menuItems, foodFilter]);
+    const activeServiceRequests = useMemo(
+        () => liveServiceRequests.filter((r: any) => r.status !== 'done'),
+        [liveServiceRequests]
+    );
+    const trackedRequest = activeServiceRequests[0] ?? null;
 
     const wifiQrString = `WIFI:T:WPA;S:${branch?.wifi_ssid ?? ''};P:${branch?.wifi_password ?? ''};;`;
-    const TimeIcon = timeContext.icon;
+
+    const greeting = useMemo(() => {
+        const hour = new Date().getHours();
+        if (hour >= 5 && hour < 12) return 'Good Morning';
+        if (hour >= 12 && hour < 17) return 'Good Afternoon';
+        return 'Good Evening';
+    }, []);
 
     const stepperSteps = [
-        { key: 'new', label: 'Request Sent' },
-        { key: 'in_progress', label: 'In Progress / Kitchen' },
+        { key: 'new', label: 'Received' },
+        { key: 'in_progress', label: 'Preparing' },
         { key: 'on_the_way', label: 'On the Way' },
     ];
     const activeStepIndex = trackedRequest
         ? Math.max(0, stepperSteps.findIndex((s) => s.key === trackedRequest.status))
         : -1;
 
-    // Post-Checkout State Transition -> Returning Guest / Loyalty Mode
+    const getAmenityIcon = (name: string) => {
+        const lower = name.toLowerCase();
+        if (lower.includes('water') || lower.includes('bottle')) return Droplets;
+        if (lower.includes('towel') || lower.includes('bath')) return Bath;
+        if (lower.includes('pillow') || lower.includes('bed')) return BedDouble;
+        if (lower.includes('tea') || lower.includes('coffee')) return Coffee;
+        return Sparkles;
+    };
+
+    const heroCoverUrl =
+        galleryImages[0]?.image_url ||
+        'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&auto=format&fit=crop';
+
     if (!hasActiveGuest && checkedOutBooking) {
-        return <HotelHome branch={branch} pastBooking={checkedOutBooking} offers={offers} promoOptIn={promoOptIn} />;
+        return <HotelHome branch={branch} pastBooking={checkedOutBooking} offers={offers} promoOptIn={promoOptIn} galleryImages={galleryImages} />;
     }
 
     return (
-        <div className="min-h-screen bg-slate-100 flex justify-center">
+        <div className="min-h-screen bg-[#EFECE6] flex justify-center font-guest text-[#1C1917]">
             <Head title={`Room ${room.room_number} — ${branch?.name}`}>
                 {branch?.code && <link rel="manifest" href={`/api/manifest/${branch.code}`} />}
-                <meta name="theme-color" content={branch?.brand_color || '#0f172a'} />
+                <meta name="theme-color" content="#1C1917" />
             </Head>
-            <div className="w-full max-w-md bg-white min-h-screen shadow-sm flex flex-col relative pb-20">
-                {/* Contextual Time-Aware Hero */}
-                <div className="bg-slate-900 text-white px-5 pt-5 pb-4">
-                    <div className="flex items-center justify-between">
-                        <div className="text-[10px] uppercase tracking-widest text-amber-400 font-bold">
-                            {branch?.name}
-                        </div>
-                        {verified && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-semibold text-amber-300">
-                                <TimeIcon className="w-3 h-3" /> {timeContext.badge}
+
+            <div className="w-full max-w-md bg-[#FAF8F5] min-h-screen flex flex-col relative pb-28 border-x border-[#E6E0D6]">
+                {/* 1. Immersive Full-Bleed Hero Header */}
+                <div className="relative h-[38vh] min-h-[260px] w-full overflow-hidden bg-[#1C1917]">
+                    <img
+                        src={heroCoverUrl}
+                        alt={branch?.name}
+                        className="absolute inset-0 w-full h-full object-cover opacity-90"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-b from-[#1C1917]/55 via-[#1C1917]/25 to-[#FAF8F5]" />
+
+                    {/* Top Floating Frosted Bar */}
+                    <div className="relative z-10 px-4 pt-4 flex items-center justify-between gap-2">
+                        <div className="backdrop-blur-md bg-[#FAF8F5]/85 border border-[#E6E0D6] rounded-full pl-2 pr-3.5 py-1 flex items-center gap-2">
+                            {branch?.logo_path ? (
+                                <img src={branch.logo_path} alt="" className="w-6 h-6 rounded-full object-cover" />
+                            ) : (
+                                <div className="w-6 h-6 rounded-full bg-[#1C1917] text-[#FAF8F5] flex items-center justify-center font-editorial text-xs font-bold">
+                                    {(branch?.name || 'H').charAt(0)}
+                                </div>
+                            )}
+                            <span className="text-[11px] font-semibold tracking-wide text-[#1C1917] truncate max-w-[140px]">
+                                {branch?.name}
                             </span>
+                        </div>
+
+                        {verified && (
+                            <button
+                                type="button"
+                                onClick={() => setWifiModalOpen(true)}
+                                className="backdrop-blur-md bg-[#FAF8F5]/85 border border-[#E6E0D6] rounded-full px-3 py-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#1C1917] active:scale-[0.98] transition"
+                            >
+                                <Wifi className="w-3.5 h-3.5 text-[#B45309]" />
+                                <span>Room {room.room_number} • Wi-Fi</span>
+                            </button>
                         )}
                     </div>
-                    <h1 className="text-lg font-bold mt-1 tracking-tight">
-                        {verified ? `Welcome, ${guestName} • Room ${room.room_number}` : `Room ${room.room_number} • Digital Concierge`}
-                    </h1>
-                    {verified && (
-                        <button
-                            onClick={timeContext.action}
-                            className="mt-3 w-full text-left bg-slate-800/90 hover:bg-slate-800 border border-slate-700 rounded px-3.5 py-2.5 flex items-center justify-between transition"
-                        >
-                            <div>
-                                <div className="text-xs font-bold text-white">{timeContext.ctaTitle}</div>
-                                <div className="text-[11px] text-slate-300">{timeContext.ctaSubtitle}</div>
+
+                    {/* Bottom-Aligned Editorial Greeting */}
+                    <div className="absolute bottom-4 left-5 right-5 z-10">
+                        <div className="text-[10px] uppercase tracking-[0.22em] font-semibold text-[#57534E]">
+                            In-Room Digital Concierge · Room {room.room_number}
+                        </div>
+                        <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#1C1917] leading-tight mt-0.5">
+                            {verified ? `${greeting}, ${guestName?.split(' ')[0]}` : `Welcome to Room ${room.room_number}`}
+                        </h1>
+                        {verified && checkOutDate && (
+                            <div className="text-xs text-[#57534E] mt-1">
+                                Check-out: <span className="font-medium text-[#1C1917]">{checkOutDate}, {branch?.checkout_time || '11:00 AM'}</span>
                             </div>
-                            <span className="px-2.5 py-1 bg-amber-500 text-slate-950 text-[11px] font-bold rounded">
-                                Open
-                            </span>
-                        </button>
-                    )}
+                        )}
+                    </div>
                 </div>
 
-                {/* Live Order & Request Tracker Banner */}
+                {/* Live Toast */}
+                {liveToast && (
+                    <div className="mx-4 mt-3 px-4 py-2.5 bg-[#1C1917] text-[#FAF8F5] text-xs font-medium rounded-xl flex items-center justify-between border border-[#B45309]/40">
+                        <span>{liveToast}</span>
+                        <button onClick={() => setLiveToast(null)} className="text-[#F59E0B] font-bold">✕</button>
+                    </div>
+                )}
+
+                {props.flash?.success && (
+                    <div className="mx-4 mt-3 px-4 py-2.5 bg-[#3F6212]/10 border border-[#3F6212]/30 text-[#3F6212] text-xs font-semibold rounded-xl">
+                        {props.flash.success}
+                    </div>
+                )}
+
+                {/* 2. Live Service Tracker (Dynamic Dark Espresso Pill Card) */}
                 {verified && trackedRequest && (
-                    <div className="bg-amber-50 border-b border-amber-200 px-4 py-3">
-                        <div className="flex items-center justify-between text-[11px] font-bold text-amber-900 mb-2">
-                            <span>
-                                Live Tracker · {trackedRequest.type.toUpperCase()}
-                                {trackedRequest.kot_number ? ` (${trackedRequest.kot_number})` : ''}
-                            </span>
-                            <span className="text-amber-700">
-                                {activeServiceRequests.length > 1 ? `+${activeServiceRequests.length - 1} more` : 'Active'}
-                            </span>
+                    <div className="mx-4 mt-3 bg-[#1C1917] text-[#FAF8F5] rounded-2xl p-4 space-y-3 border border-[#E6E0D6]/20">
+                        <div className="flex items-center justify-between text-xs">
+                            <div>
+                                <div className="text-[10px] uppercase tracking-[0.18em] text-[#F59E0B] font-semibold">
+                                    Live Service Tracker
+                                </div>
+                                <div className="font-semibold mt-0.5">
+                                    {trackedRequest.type.replace('_', ' ').toUpperCase()}
+                                    {trackedRequest.kot_number ? ` · ${trackedRequest.kot_number}` : ''}
+                                </div>
+                            </div>
+                            <div className="text-right text-[11px] text-[#E6E0D6]">
+                                <div>ETA ~{trackedRequest.sla_target_minutes || 20}m</div>
+                                {trackedRequest.assignee?.name && (
+                                    <div className="text-[#F59E0B] font-medium">{trackedRequest.assignee.name}</div>
+                                )}
+                            </div>
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5">
+                        <div className="grid grid-cols-3 gap-2">
                             {stepperSteps.map((step, idx) => {
                                 const done = idx <= activeStepIndex;
                                 return (
-                                    <div key={step.key} className="space-y-1">
-                                        <div className={`h-1.5 rounded-full ${done ? 'bg-amber-500' : 'bg-amber-200'}`} />
-                                        <div className={`text-[10px] font-semibold leading-tight ${done ? 'text-slate-900' : 'text-slate-400'}`}>
+                                    <div key={step.key} className="space-y-1.5">
+                                        <div className={`h-1.5 rounded-full transition-all ${done ? 'bg-[#B45309] shadow-[0_0_8px_rgba(180,83,9,0.7)]' : 'bg-white/15'}`} />
+                                        <div className={`text-[10px] font-medium ${done ? 'text-[#FAF8F5]' : 'text-white/40'}`}>
                                             {step.label}
                                         </div>
                                     </div>
@@ -419,447 +424,471 @@ export default function RoomPortal({
                     </div>
                 )}
 
-                {liveToast && (
-                    <div className="mx-4 mt-3 px-3 py-2 bg-slate-900 text-white text-xs font-semibold rounded flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                            <Bell className="w-3.5 h-3.5 text-amber-400" /> {liveToast}
-                        </span>
-                        <button onClick={() => setLiveToast(null)} className="text-slate-400">
-                            <X className="w-3.5 h-3.5" />
-                        </button>
-                    </div>
-                )}
-
-                {props.flash?.success && (
-                    <div className="mx-4 mt-3 px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold rounded">
-                        {props.flash.success}
-                    </div>
-                )}
-
-                {verified && !pushEnabled && props.vapidPublicKey && (
-                    <div className="mx-4 mt-3 p-3 bg-sky-50 border border-sky-200 rounded flex items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2 text-sky-900 font-medium">
-                            <Bell className="w-4 h-4 text-sky-600 shrink-0" />
-                            <span>Notify me when my food or request is on the way</span>
-                        </div>
-                        <button
-                            onClick={enableGuestPush}
-                            className="px-2.5 py-1.5 bg-sky-600 text-white font-bold rounded shrink-0"
-                        >
-                            Enable
-                        </button>
-                    </div>
-                )}
-
-                {verified && !pwaBannerDismissed && (deferredPrompt || isIosSafari()) && (
-                    <div className="mx-4 mt-2.5 p-2.5 bg-amber-50 border border-amber-200 rounded flex items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2 text-amber-950 font-semibold">
-                            <Download className="w-4 h-4 text-amber-600 shrink-0" />
-                            <span>Save {branch?.name} App to Phone</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                                onClick={handleInstallPwa}
-                                className="px-2.5 py-1 bg-slate-900 text-white font-bold rounded"
-                            >
-                                Install
-                            </button>
-                            <button onClick={() => setPwaBannerDismissed(true)} className="text-slate-400 p-0.5">
-                                <X className="w-3.5 h-3.5" />
-                            </button>
-                        </div>
-                    </div>
-                )}
-
+                {/* Unverified PIN Gate */}
                 {!hasActiveGuest ? (
-                    <div className="p-6 text-center text-sm text-slate-600 my-auto space-y-2">
-                        <div className="font-bold text-slate-900">Room {room.room_number} is Ready</div>
-                        <p className="text-xs text-slate-500">
-                            No active check-in found. Please contact Reception ({branch?.phone || 'Front Desk'}).
-                        </p>
+                    <div className="p-8 text-center text-sm text-[#57534E] my-auto space-y-2">
+                        <div className="font-editorial text-xl text-[#1C1917]">Room {room.room_number}</div>
+                        <p>No active check-in found. Please contact Reception ({branch?.phone}).</p>
                     </div>
                 ) : !verified ? (
                     <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            pinForm.post(`/g/room/${room.id}/verify`);
-                        }}
-                        className="p-6 space-y-4 my-auto"
+                        onSubmit={(e) => { e.preventDefault(); pinForm.post(`/g/room/${room.id}/verify`); }}
+                        className="p-6 space-y-5 my-auto"
                     >
-                        <div className="text-center space-y-1">
-                            <h2 className="text-base font-bold text-slate-900">Verify Your Stay</h2>
-                            <p className="text-xs text-slate-500">
-                                Enter the last 4 digits of your registered mobile number to unlock Room {room.room_number} services.
+                        <div className="bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl p-6 space-y-4 text-center">
+                            <div className="text-[10px] uppercase tracking-[0.2em] text-[#B45309] font-semibold">Private Access</div>
+                            <h2 className="font-editorial text-2xl font-semibold text-[#1C1917]">Verify Your Stay</h2>
+                            <p className="text-xs text-[#57534E] leading-relaxed">
+                                Enter the last 4 digits of your registered mobile number to unlock Room {room.room_number}.
                             </p>
+                            <input
+                                type="password"
+                                inputMode="numeric"
+                                maxLength={4}
+                                placeholder="• • • •"
+                                value={pinForm.data.pin}
+                                onChange={(e) => pinForm.setData('pin', e.target.value)}
+                                className="w-full text-center text-2xl tracking-[0.5em] py-3.5 bg-[#FAF8F5] border border-[#E6E0D6] rounded-xl focus:outline-none focus:border-[#B45309]"
+                                required
+                            />
+                            {pinForm.errors.pin && <div className="text-xs text-[#991B1B] font-medium">{pinForm.errors.pin}</div>}
+                            <button type="submit" className="w-full py-3.5 bg-[#B45309] text-[#FAF8F5] text-sm font-semibold rounded-full active:scale-[0.98] transition">
+                                Unlock Concierge
+                            </button>
                         </div>
-                        <input
-                            type="password"
-                            maxLength={4}
-                            placeholder="••••"
-                            value={pinForm.data.pin}
-                            onChange={(e) => pinForm.setData('pin', e.target.value)}
-                            className="w-full text-center text-2xl tracking-[0.5em] font-mono py-3 border border-slate-300 rounded focus:outline-none focus:border-slate-900"
-                            required
-                        />
-                        {pinForm.errors.pin && <div className="text-xs text-rose-600 text-center">{pinForm.errors.pin}</div>}
-                        <button type="submit" className="w-full py-3 bg-slate-900 text-white text-sm font-semibold rounded">
-                            Unlock Room Portal
-                        </button>
                     </form>
                 ) : (
                     <div className="flex-1 flex flex-col">
-                        {/* Navigation Tabs */}
-                        <div className="grid grid-cols-4 border-b border-slate-200 bg-white sticky top-0 z-10 text-[11px] font-semibold">
-                            <button
-                                onClick={() => setTab('home')}
-                                className={`py-2.5 flex flex-col items-center gap-0.5 ${
-                                    tab === 'home' ? 'border-b-2 border-slate-900 text-slate-900' : 'text-slate-500'
-                                }`}
-                            >
-                                <BedDouble className="w-4 h-4" /> Home
-                            </button>
-                            <button
-                                onClick={() => setTab('food')}
-                                className={`py-2.5 flex flex-col items-center gap-0.5 ${
-                                    tab === 'food' ? 'border-b-2 border-slate-900 text-slate-900' : 'text-slate-500'
-                                }`}
-                            >
-                                <Utensils className="w-4 h-4" /> Dining
-                            </button>
-                            <button
-                                onClick={() => setTab('amenities')}
-                                className={`py-2.5 flex flex-col items-center gap-0.5 ${
-                                    tab === 'amenities' ? 'border-b-2 border-slate-900 text-slate-900' : 'text-slate-500'
-                                }`}
-                            >
-                                <Sparkles className="w-4 h-4" /> Amenities
-                            </button>
-                            <button
-                                onClick={() => setTab('info')}
-                                className={`py-2.5 flex flex-col items-center gap-0.5 ${
-                                    tab === 'info' ? 'border-b-2 border-slate-900 text-slate-900' : 'text-slate-500'
-                                }`}
-                            >
-                                <Compass className="w-4 h-4" /> Local Info
-                            </button>
-                        </div>
-
-                        <div className="p-4 space-y-4 text-xs flex-1">
+                        <div className="px-4 py-4 space-y-6 flex-1">
                             {/* HOME TAB */}
                             {tab === 'home' && (
                                 <>
-                                    {/* Digital DND / Clean My Room Toggle */}
-                                    <div className="border border-slate-200 rounded p-3.5 bg-white space-y-2.5">
-                                        <div className="flex items-center justify-between">
-                                            <span className="font-bold text-slate-900">Room Housekeeping Status</span>
-                                            <StatusBadge
-                                                status={
-                                                    room.housekeeping_preference === 'dnd'
-                                                        ? 'occupied'
-                                                        : room.housekeeping_preference === 'clean_requested'
-                                                          ? 'reserved'
-                                                          : 'available'
-                                                }
-                                                label={
-                                                    room.housekeeping_preference === 'dnd'
-                                                        ? 'Do Not Disturb'
-                                                        : room.housekeeping_preference === 'clean_requested'
-                                                          ? 'Clean Room Requested'
-                                                          : 'Normal'
-                                                }
-                                            />
-                                        </div>
-                                        <div className="grid grid-cols-2 gap-2">
+                                    {/* Push & PWA Install Banners */}
+                                    {!pushEnabled && props.vapidPublicKey && (
+                                        <div className="bg-[#F3EFEA] border border-[#E6E0D6] rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                                            <div className="text-xs">
+                                                <div className="font-semibold text-[#1C1917]">Live Order Updates</div>
+                                                <div className="text-[11px] text-[#57534E]">Instant alerts when your order is on the way</div>
+                                            </div>
                                             <button
-                                                onClick={() => setHkPref(room.housekeeping_preference === 'dnd' ? 'normal' : 'dnd')}
-                                                className={`py-2.5 px-3 rounded border font-semibold flex items-center justify-center gap-1.5 transition ${
-                                                    room.housekeeping_preference === 'dnd'
-                                                        ? 'bg-rose-600 text-white border-rose-600'
-                                                        : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                                                type="button"
+                                                onClick={enableGuestPush}
+                                                className="px-3.5 py-1.5 bg-[#1C1917] text-[#FAF8F5] text-[11px] font-semibold rounded-full shrink-0 active:scale-[0.98]"
+                                            >
+                                                <Bell className="w-3 h-3 inline mr-1" /> Enable
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {!pwaBannerDismissed && (deferredPrompt || isIosSafari()) && (
+                                        <div className="bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl px-4 py-3 flex items-center justify-between gap-2">
+                                            <div className="text-xs">
+                                                <div className="font-semibold text-[#1C1917]">Save {branch?.name}</div>
+                                                <div className="text-[11px] text-[#57534E]">Add to Home Screen for 1-tap access</div>
+                                            </div>
+                                            <div className="flex items-center gap-1.5">
+                                                <button onClick={handleInstallApp} className="px-3 py-1.5 bg-[#B45309] text-[#FAF8F5] text-[11px] font-semibold rounded-full active:scale-[0.98]">
+                                                    <Download className="w-3 h-3 inline mr-1" /> Install
+                                                </button>
+                                                <button onClick={() => setPwaBannerDismissed(true)} className="p-1 text-[#57534E]">
+                                                    <X className="w-4 h-4" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* 3. Tactile Bedside Room Mood Switch */}
+                                    <div className="bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl p-4 space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#57534E]">
+                                                Room Status Switch
+                                            </span>
+                                            <span className="text-[11px] font-medium text-[#57534E]">
+                                                {liveHkPref === 'dnd' ? 'Privacy Active' : liveHkPref === 'clean_requested' ? 'Cleaning Requested' : 'Standard'}
+                                            </span>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2.5 bg-[#F3EFEA] p-1.5 rounded-xl border border-[#E6E0D6]">
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleHousekeepingPref('dnd')}
+                                                className={`py-3 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition active:scale-[0.98] ${
+                                                    liveHkPref === 'dnd'
+                                                        ? 'bg-[#991B1B] text-[#FAF8F5]'
+                                                        : 'bg-transparent text-[#57534E]'
                                                 }`}
                                             >
-                                                <BellOff className="w-3.5 h-3.5" /> Do Not Disturb
+                                                <BellOff className="w-4 h-4" />
+                                                Do Not Disturb
                                             </button>
                                             <button
-                                                onClick={() =>
-                                                    setHkPref(room.housekeeping_preference === 'clean_requested' ? 'normal' : 'clean_requested')
-                                                }
-                                                className={`py-2.5 px-3 rounded border font-semibold flex items-center justify-center gap-1.5 transition ${
-                                                    room.housekeeping_preference === 'clean_requested'
-                                                        ? 'bg-amber-500 text-slate-950 border-amber-500'
-                                                        : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                                                type="button"
+                                                onClick={() => toggleHousekeepingPref('clean_requested')}
+                                                className={`py-3 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition active:scale-[0.98] ${
+                                                    liveHkPref === 'clean_requested'
+                                                        ? 'bg-[#3F6212] text-[#FAF8F5]'
+                                                        : 'bg-transparent text-[#57534E]'
                                                 }`}
                                             >
-                                                <Sparkles className="w-3.5 h-3.5" /> Please Clean Room
+                                                <Sparkles className="w-4 h-4" />
+                                                Refresh My Room
                                             </button>
                                         </div>
                                     </div>
 
-                                    {/* 1-Tap Wi-Fi Card with Expandable QR */}
-                                    <div className="border border-slate-200 rounded p-3.5 bg-slate-50 space-y-2.5">
+                                    {/* Horizontal Snap-Scroll 1-Tap Essentials */}
+                                    <div className="space-y-2.5">
                                         <div className="flex items-center justify-between">
-                                            <div className="flex items-center gap-2.5">
-                                                <div className="w-8 h-8 rounded bg-sky-100 text-sky-700 flex items-center justify-center">
-                                                    <Wifi className="w-4 h-4" />
-                                                </div>
-                                                <div>
-                                                    <div className="font-bold text-slate-900">{branch?.wifi_ssid || 'Hotel Guest Wi-Fi'}</div>
-                                                    <div className="font-mono text-[11px] text-slate-500">
-                                                        Password: {branch?.wifi_password || '—'}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div className="flex items-center gap-1.5">
-                                                <button
-                                                    onClick={() => {
-                                                        navigator.clipboard?.writeText(branch?.wifi_password ?? '');
-                                                        setCopiedWifi(true);
-                                                        setTimeout(() => setCopiedWifi(false), 2000);
-                                                    }}
-                                                    className="px-2.5 py-1.5 bg-slate-900 text-white rounded font-semibold flex items-center gap-1"
-                                                >
-                                                    {copiedWifi ? <Check className="w-3.5 h-3.5" /> : 'Copy'}
-                                                </button>
-                                                <button
-                                                    onClick={() => setShowWifiQr((v) => !v)}
-                                                    className="px-2 py-1.5 bg-white border border-slate-300 rounded font-semibold text-slate-700 flex items-center gap-1"
-                                                    title="Show Wi-Fi QR Code"
-                                                >
-                                                    <QrCode className="w-3.5 h-3.5" />
-                                                    {showWifiQr ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                                                </button>
-                                            </div>
+                                            <h2 className="font-editorial text-lg font-semibold text-[#1C1917]">1-Tap Essentials</h2>
+                                            <span className="text-[11px] text-[#3F6212] font-semibold">Complimentary</span>
                                         </div>
-                                        {showWifiQr && (
-                                            <div className="pt-2 border-t border-slate-200 flex flex-col items-center gap-2 bg-white p-3 rounded">
-                                                <QRCodeSVG value={wifiQrString} size={136} />
-                                                <div className="text-[11px] text-slate-500 text-center">
-                                                    Scan with your laptop or tablet camera to auto-connect
-                                                </div>
-                                            </div>
+                                        <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
+                                            {amenities.map((a: any) => {
+                                                const Icon = getAmenityIcon(a.name);
+                                                const qty = amenityCart[a.id] ?? 0;
+                                                return (
+                                                    <div
+                                                        key={a.id}
+                                                        className="min-w-[146px] snap-start bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl p-3.5 flex flex-col justify-between gap-3 shrink-0"
+                                                    >
+                                                        <div className="flex items-start justify-between">
+                                                            <div className="w-8 h-8 rounded-full bg-[#F3EFEA] flex items-center justify-center text-[#1C1917]">
+                                                                <Icon className="w-4 h-4" strokeWidth={1.6} />
+                                                            </div>
+                                                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#3F6212]/10 text-[#3F6212]">
+                                                                {a.is_free ? 'Free' : `₹${a.price}`}
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-xs font-semibold text-[#1C1917] leading-snug">{a.name}</div>
+                                                        <div className="flex items-center justify-between bg-[#FAF8F5] border border-[#E6E0D6] rounded-full px-1.5 py-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => addAmenityQty(a.id, -1)}
+                                                                className="w-6 h-6 rounded-full font-bold text-[#57534E] active:scale-[0.95]"
+                                                            >
+                                                                -
+                                                            </button>
+                                                            <span className="text-xs font-semibold">{qty}</span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => addAmenityQty(a.id, 1)}
+                                                                className="w-6 h-6 rounded-full bg-[#1C1917] text-[#FAF8F5] font-bold active:scale-[0.95]"
+                                                            >
+                                                                +
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                        {totalAmenityCount > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={submitAmenityOrder}
+                                                className="w-full py-3 bg-[#B45309] text-[#FAF8F5] text-xs font-semibold rounded-full active:scale-[0.98] transition"
+                                            >
+                                                Send {totalAmenityCount} Selected Essential{totalAmenityCount > 1 ? 's' : ''}
+                                            </button>
                                         )}
                                     </div>
 
-                                    {/* Concierge Action Cards: Late Check-out & Cab */}
-                                    <div className="grid grid-cols-2 gap-2.5">
+                                    {/* Concierge Services Strip */}
+                                    <div className="grid grid-cols-2 gap-3">
                                         <button
+                                            type="button"
                                             onClick={() => setLateCheckoutOpen(true)}
-                                            className="p-3.5 border border-slate-200 rounded bg-white hover:border-slate-400 text-left space-y-1.5 transition"
+                                            className="p-4 bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl text-left space-y-1.5 active:scale-[0.98] transition"
                                         >
-                                            <Clock className="w-5 h-5 text-amber-600" />
-                                            <div className="font-bold text-slate-900">Late Check-out / Extend</div>
-                                            <div className="text-[11px] text-slate-500">Request +2h, +4h or +1 night</div>
+                                            <Clock className="w-5 h-5 text-[#B45309]" strokeWidth={1.6} />
+                                            <div className="font-semibold text-xs text-[#1C1917]">Late Check-out</div>
+                                            <div className="text-[11px] text-[#57534E]">Request +2h, +4h or extend</div>
                                         </button>
                                         <button
+                                            type="button"
                                             onClick={() => setCabModalOpen(true)}
-                                            className="p-3.5 border border-slate-200 rounded bg-white hover:border-slate-400 text-left space-y-1.5 transition"
+                                            className="p-4 bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl text-left space-y-1.5 active:scale-[0.98] transition"
                                         >
-                                            <Car className="w-5 h-5 text-sky-600" />
-                                            <div className="font-bold text-slate-900">Book Cab / Travel Desk</div>
-                                            <div className="text-[11px] text-slate-500">Airport, local hourly or outstation</div>
+                                            <Car className="w-5 h-5 text-[#1C1917]" strokeWidth={1.6} />
+                                            <div className="font-semibold text-xs text-[#1C1917]">Travel &amp; Cab Desk</div>
+                                            <div className="text-[11px] text-[#57534E]">Airport or city transfer</div>
                                         </button>
                                     </div>
 
-                                    {/* Recent Concierge & Service Requests */}
-                                    {(conciergeRequests.length > 0 || requests.length > 0) && (
-                                        <div className="border-t border-slate-200 pt-3 space-y-2">
-                                            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                                Your Recent Requests
-                                            </div>
-                                            {conciergeRequests.slice(0, 3).map((cr: any) => (
-                                                <div key={`cr-${cr.id}`} className="p-2.5 bg-slate-50 border border-slate-200 rounded flex items-center justify-between">
-                                                    <div>
-                                                        <div className="font-semibold text-slate-900 capitalize">
-                                                            {cr.request_type.replace(/_/g, ' ')}
-                                                        </div>
-                                                        {cr.notes && <div className="text-[11px] text-slate-500">{cr.notes}</div>}
-                                                    </div>
-                                                    <StatusBadge status={cr.status} />
-                                                </div>
-                                            ))}
-                                            {requests.slice(0, 3).map((r: any) => (
-                                                <div key={`sr-${r.id}`} className="p-2.5 bg-slate-50 border border-slate-200 rounded flex items-center justify-between">
-                                                    <div>
-                                                        <div className="font-semibold text-slate-900 uppercase">
-                                                            {r.type.replace('_', ' ')} {r.kot_number ? `(${r.kot_number})` : ''}
-                                                        </div>
-                                                        <div className="text-[11px] text-slate-500">
-                                                            {(r.items ?? []).map((i: any) => `${i.qty}× ${i.name}`).join(', ')}
-                                                        </div>
-                                                    </div>
-                                                    <StatusBadge status={r.status} />
-                                                </div>
-                                            ))}
+                                    {/* Property Lookbook Slider */}
+                                    {galleryImages.length > 0 && (
+                                        <div className="space-y-2.5">
+                                            <h2 className="font-editorial text-lg font-semibold text-[#1C1917]">Property Lookbook</h2>
+                                            <GallerySlider images={galleryImages} />
                                         </div>
                                     )}
                                 </>
                             )}
 
-                            {/* FOOD / DINING TAB */}
+                            {/* 4. EDITORIAL DINING & LIVE BUFFET TAB */}
                             {tab === 'food' && (
-                                <>
-                                    <div className="flex gap-1.5 overflow-x-auto pb-1">
-                                        {categories.map((cat: any) => (
-                                            <button
-                                                key={cat}
-                                                onClick={() => setFoodFilter(cat)}
-                                                className={`px-3 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${
-                                                    foodFilter === cat
-                                                        ? 'bg-slate-900 text-white border-slate-900'
-                                                        : 'bg-white text-slate-600 border-slate-200'
-                                                }`}
-                                            >
-                                                {cat}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <div className="space-y-2.5">
-                                        {filteredMenu.map((m: any) => (
-                                            <div key={m.id} className="p-3 border border-slate-200 rounded flex items-center justify-between bg-white">
-                                                <div>
-                                                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                                                        <span className={`w-2 h-2 rounded-full ${m.is_veg ? 'bg-emerald-600' : 'bg-rose-600'}`} />
-                                                        {m.name}
-                                                    </div>
-                                                    <div className="text-[11px] text-slate-500 mt-0.5">
-                                                        {m.category} · ₹{m.price}
-                                                    </div>
-                                                </div>
-                                                <div className="flex items-center gap-2">
-                                                    <button
-                                                        onClick={() => addToCart(m.id, -1)}
-                                                        className="w-7 h-7 border border-slate-300 rounded font-bold flex items-center justify-center"
-                                                    >
-                                                        -
-                                                    </button>
-                                                    <span className="w-4 text-center font-bold">{cart[m.id] ?? 0}</span>
-                                                    <button
-                                                        onClick={() => addToCart(m.id, 1)}
-                                                        className="w-7 h-7 bg-slate-900 text-white rounded font-bold flex items-center justify-center"
-                                                    >
-                                                        +
-                                                    </button>
-                                                </div>
+                                <div className="space-y-5">
+                                    {buffetItems.length > 0 && (
+                                        <div className="space-y-3">
+                                            <div className="flex items-center justify-between">
+                                                <h2 className="font-editorial text-xl font-semibold text-[#1C1917]">Today&apos;s Buffet &amp; Spreads</h2>
+                                                <span className="text-[11px] font-medium text-[#57534E]">Plan: {mealPlan}</span>
                                             </div>
-                                        ))}
+                                            {buffetItems.map((b: any) => {
+                                                const servingNow = isServingNow(b.serving_start_time, b.serving_end_time);
+                                                const included = isBuffetIncludedInPlan(b.meal_plan_tag);
+                                                const expanded = expandedBuffetId === b.id;
+                                                return (
+                                                    <div key={b.id} className="bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl p-4 space-y-3">
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            <div>
+                                                                <div className="flex items-center gap-2 flex-wrap">
+                                                                    <span className="font-editorial text-lg font-semibold text-[#1C1917]">{b.name}</span>
+                                                                    {servingNow && (
+                                                                        <span className="px-2 py-0.5 bg-[#3F6212] text-[#FAF8F5] text-[10px] font-semibold tracking-wider uppercase rounded-full">
+                                                                            LIVE NOW
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <div className="text-[11px] text-[#57534E] mt-0.5">
+                                                                    {b.serving_start_time} – {b.serving_end_time}
+                                                                    {b.meal_plan_tag && b.meal_plan_tag !== 'NONE' ? ` · ${b.meal_plan_tag}` : ''}
+                                                                </div>
+                                                            </div>
+                                                            {included ? (
+                                                                <span className="px-2.5 py-1 bg-[#3F6212]/10 text-[#3F6212] border border-[#3F6212]/25 rounded-full text-[10px] font-semibold text-right shrink-0">
+                                                                    Included in Plan (₹0)
+                                                                </span>
+                                                            ) : (
+                                                                <div className="text-right shrink-0">
+                                                                    <div className="font-semibold text-sm text-[#1C1917]">₹{b.price}</div>
+                                                                    {b.child_price && <div className="text-[10px] text-[#57534E]">Child ₹{b.child_price}</div>}
+                                                                </div>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="flex items-center justify-between">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setExpandedBuffetId(expanded ? null : b.id)}
+                                                                className="text-xs font-semibold text-[#B45309] flex items-center gap-1"
+                                                            >
+                                                                {expanded ? 'Hide Included Spread' : 'View Included Spread'}
+                                                                {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                                            </button>
+                                                            {!included && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => addToCart(b.id, 1)}
+                                                                    className="px-3.5 py-1.5 bg-[#1C1917] text-[#FAF8F5] text-xs font-semibold rounded-full active:scale-[0.98]"
+                                                                >
+                                                                    Add ({cart[b.id] ?? 0})
+                                                                </button>
+                                                            )}
+                                                        </div>
+
+                                                        {expanded && Array.isArray(b.included_items) && b.included_items.length > 0 && (
+                                                            <div className="pt-2.5 border-t border-[#E6E0D6] flex flex-wrap gap-1.5">
+                                                                {b.included_items.map((dish: string, idx: number) => (
+                                                                    <span key={idx} className="px-2.5 py-1 bg-[#F3EFEA] border border-[#E6E0D6] rounded-full text-[11px] text-[#1C1917]">
+                                                                        {dish}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    <div className="space-y-3">
+                                        <h2 className="font-editorial text-xl font-semibold text-[#1C1917]">In-Room Dining</h2>
+                                        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                                            {categories.map((cat: any) => (
+                                                <button
+                                                    key={cat}
+                                                    onClick={() => setFoodFilter(cat)}
+                                                    className={`px-3.5 py-1.5 rounded-full border text-xs font-medium whitespace-nowrap transition active:scale-[0.98] ${
+                                                        foodFilter === cat
+                                                            ? 'bg-[#1C1917] text-[#FAF8F5] border-[#1C1917]'
+                                                            : 'bg-[#FFFFFF] text-[#57534E] border-[#E6E0D6]'
+                                                    }`}
+                                                >
+                                                    {cat}
+                                                </button>
+                                            ))}
+                                        </div>
+
+                                        <div className="bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl divide-y divide-[#E6E0D6]">
+                                            {filteredMenu.map((m: any) => {
+                                                const qty = cart[m.id] ?? 0;
+                                                return (
+                                                    <div key={m.id} className="p-4 flex items-center justify-between gap-3">
+                                                        <div className="space-y-0.5">
+                                                            <div className="font-semibold text-sm text-[#1C1917] flex items-center gap-2">
+                                                                <span className={`w-2 h-2 rounded-full ${m.is_veg ? 'bg-[#3F6212]' : 'bg-[#991B1B]'}`} />
+                                                                {m.name}
+                                                            </div>
+                                                            {m.description && <div className="text-[11px] text-[#57534E]">{m.description}</div>}
+                                                            <div className="text-xs font-semibold text-[#1C1917] pt-0.5">₹{m.price}</div>
+                                                        </div>
+                                                        {qty === 0 ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => addToCart(m.id, 1)}
+                                                                className="px-3.5 py-1.5 border border-[#1C1917] text-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] text-xs font-semibold rounded-full active:scale-[0.98] transition shrink-0"
+                                                            >
+                                                                Add +
+                                                            </button>
+                                                        ) : (
+                                                            <div className="flex items-center gap-2 bg-[#F3EFEA] border border-[#E6E0D6] rounded-full px-2 py-1 shrink-0">
+                                                                <button onClick={() => addToCart(m.id, -1)} className="w-5 h-5 font-bold">-</button>
+                                                                <span className="text-xs font-bold w-4 text-center">{qty}</span>
+                                                                <button onClick={() => addToCart(m.id, 1)} className="w-5 h-5 font-bold">+</button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
+
                                     {cartItems.length > 0 && (
                                         <button
                                             onClick={submitFoodOrder}
-                                            className="w-full py-3 bg-slate-900 text-white font-bold rounded shadow-lg flex items-center justify-center gap-2"
+                                            className="w-full py-3.5 bg-[#B45309] text-[#FAF8F5] text-xs font-semibold rounded-full active:scale-[0.98] transition"
                                         >
-                                            <ShoppingBag className="w-4 h-4" />
-                                            Place Order (₹{cartTotal}) — Add to Room Bill
+                                            <ShoppingBag className="w-4 h-4 inline mr-1.5" />
+                                            Place Order ({totalCartCount} items · ₹{cartTotal})
                                         </button>
                                     )}
-                                </>
+                                </div>
                             )}
 
-                            {/* VISUAL QUICK-TAP AMENITY GRID TAB */}
-                            {tab === 'amenities' && (
-                                <>
-                                    <div className="text-[11px] text-slate-500">
-                                        Tap `+` to select complimentary room amenities and submit all in one tap.
+                            {/* 5. FACILITIES & LOOKBOOK TAB */}
+                            {tab === 'facilities' && (
+                                <div className="space-y-5">
+                                    <div>
+                                        <h2 className="font-editorial text-xl font-semibold text-[#1C1917]">Hotel Facilities</h2>
+                                        <p className="text-xs text-[#57534E]">Curated wellness, leisure &amp; dining spaces</p>
                                     </div>
-                                    <div className="grid grid-cols-2 gap-2.5">
-                                        {amenities.map((a: any) => {
-                                            const Icon = getAmenityIcon(a.name);
-                                            const qty = amenityCart[a.id] ?? 0;
-                                            return (
-                                                <div
-                                                    key={a.id}
-                                                    className={`p-3 border rounded flex flex-col justify-between gap-2.5 transition ${
-                                                        qty > 0 ? 'border-slate-900 bg-slate-50' : 'border-slate-200 bg-white'
-                                                    }`}
-                                                >
-                                                    <div className="flex items-start justify-between">
-                                                        <div className="w-8 h-8 rounded bg-slate-100 text-slate-800 flex items-center justify-center">
-                                                            <Icon className="w-4 h-4" />
-                                                        </div>
-                                                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                                            {a.is_free ? 'Free' : `₹${a.price}`}
-                                                        </span>
-                                                    </div>
-                                                    <div className="font-bold text-slate-900 text-xs">{a.name}</div>
-                                                    <div className="flex items-center justify-between border border-slate-200 rounded bg-white px-1.5 py-1">
-                                                        <button
-                                                            onClick={() => addAmenityQty(a.id, -1)}
-                                                            className="w-6 h-6 rounded hover:bg-slate-100 font-bold"
-                                                        >
-                                                            -
-                                                        </button>
-                                                        <span className="font-mono font-bold text-xs">{qty}</span>
-                                                        <button
-                                                            onClick={() => addAmenityQty(a.id, 1)}
-                                                            className="w-6 h-6 rounded bg-slate-900 text-white font-bold"
-                                                        >
-                                                            +
-                                                        </button>
-                                                    </div>
+
+                                    <div className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2">
+                                        {facilities.length === 0 ? (
+                                            <div className="w-full p-6 bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl text-center text-xs text-[#57534E]">
+                                                No facilities are currently listed for this property.
+                                            </div>
+                                        ) : facilities.map((fac: any) => (
+                                            <div
+                                                key={fac.id}
+                                                className="min-w-[230px] max-w-[230px] aspect-[4/5] snap-start relative rounded-2xl overflow-hidden border border-[#E6E0D6] bg-[#1C1917] shrink-0 flex flex-col justify-between"
+                                            >
+                                                {fac.image_url && (
+                                                    <img src={fac.image_url} alt={fac.name} className="absolute inset-0 w-full h-full object-cover" />
+                                                )}
+                                                <div className="absolute inset-0 bg-gradient-to-t from-[#1C1917] via-[#1C1917]/35 to-transparent" />
+
+                                                <div className="relative z-10 p-3 flex justify-end">
+                                                    <span className={`px-2.5 py-1 text-[10px] font-semibold rounded-full backdrop-blur-md ${
+                                                        fac.access_type === 'FREE_FOR_GUESTS'
+                                                            ? 'bg-[#3F6212]/90 text-[#FAF8F5]'
+                                                            : 'bg-[#B45309]/90 text-[#FAF8F5]'
+                                                    }`}>
+                                                        {fac.access_type === 'FREE_FOR_GUESTS' ? 'Complimentary' : fac.price_label || 'Paid'}
+                                                    </span>
                                                 </div>
-                                            );
-                                        })}
+
+                                                <div className="relative z-10 p-4 text-[#FAF8F5] space-y-1.5">
+                                                    <div className="font-editorial text-lg font-semibold leading-snug">{fac.name}</div>
+                                                    <div className="text-[11px] text-[#E6E0D6]">{fac.open_time} – {fac.close_time}</div>
+                                                    {fac.rules && <div className="text-[10px] text-[#F59E0B] line-clamp-2">{fac.rules}</div>}
+                                                    {fac.action_type === 'REQUEST_SLOT_OR_TABLE' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setFacilitySlotTarget(fac)}
+                                                            className="mt-1 w-full py-2 bg-[#FAF8F5] text-[#1C1917] text-[11px] font-semibold rounded-full active:scale-[0.98]"
+                                                        >
+                                                            Reserve Slot / Table
+                                                        </button>
+                                                    )}
+                                                    {fac.action_type === 'OPEN_BAR_MENU' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setTab('food')}
+                                                            className="mt-1 w-full py-2 bg-[#B45309] text-[#FAF8F5] text-[11px] font-semibold rounded-full active:scale-[0.98]"
+                                                        >
+                                                            View Dining Menu
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ))}
                                     </div>
-                                    {totalAmenityCount > 0 && (
-                                        <button
-                                            onClick={submitAmenityOrder}
-                                            className="w-full py-3 bg-slate-900 text-white font-bold rounded shadow-lg"
-                                        >
-                                            Submit {totalAmenityCount} Selected Item{totalAmenityCount > 1 ? 's' : ''}
-                                        </button>
+
+                                    {galleryImages.length > 0 && (
+                                        <div className="space-y-2.5 pt-2">
+                                            <h3 className="font-editorial text-lg font-semibold text-[#1C1917]">Property Lookbook</h3>
+                                            <GallerySlider images={galleryImages} />
+                                        </div>
                                     )}
-                                </>
+                                </div>
                             )}
 
-                            {/* HOTEL & LOCAL INFO TAB */}
+                            {/* LOCAL INFO & ASSISTANCE TAB */}
                             {tab === 'info' && (
                                 <div className="space-y-4">
-                                    {/* 1-Tap Reception & Urgent Medical Assistance */}
+                                    <h2 className="font-editorial text-xl font-semibold text-[#1C1917]">Concierge &amp; Local Guide</h2>
                                     <div className="grid grid-cols-1 gap-2.5">
-                                        <a
-                                            href={`tel:${branch?.phone ?? ''}`}
-                                            className="w-full py-3 px-4 bg-slate-900 text-white font-bold rounded flex items-center justify-center gap-2"
-                                        >
-                                            <PhoneCall className="w-4 h-4 text-amber-400" />
-                                            1-Tap Call Reception ({branch?.phone || 'Front Desk'})
-                                        </a>
+                                        {branch?.phone && (
+                                            <a
+                                                href={`tel:${branch.phone}`}
+                                                className="p-4 bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl flex items-center justify-between active:scale-[0.98]"
+                                            >
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-9 h-9 rounded-full bg-[#F3EFEA] flex items-center justify-center text-[#1C1917]">
+                                                        <PhoneCall className="w-4 h-4" />
+                                                    </div>
+                                                    <div>
+                                                        <div className="font-semibold text-xs text-[#1C1917]">Call Reception Desk</div>
+                                                        <div className="text-[11px] text-[#57534E]">{branch.phone}</div>
+                                                    </div>
+                                                </div>
+                                                <span className="text-xs font-semibold text-[#B45309]">Call →</span>
+                                            </a>
+                                        )}
+
                                         <button
+                                            type="button"
                                             onClick={() => setUrgentConfirmOpen(true)}
-                                            className="w-full py-3 px-4 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded flex items-center justify-center gap-2"
+                                            className="p-4 bg-[#991B1B]/10 border border-[#991B1B]/30 rounded-2xl flex items-center justify-between text-left active:scale-[0.98]"
                                         >
-                                            <AlertTriangle className="w-4 h-4" />
-                                            Urgent / Medical Assistance
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-9 h-9 rounded-full bg-[#991B1B] text-[#FAF8F5] flex items-center justify-center">
+                                                    <AlertTriangle className="w-4 h-4" />
+                                                </div>
+                                                <div>
+                                                    <div className="font-semibold text-xs text-[#991B1B]">Urgent / Medical Assistance</div>
+                                                    <div className="text-[11px] text-[#991B1B]/80">Immediate alert to Front Desk &amp; Duty Manager</div>
+                                                </div>
+                                            </div>
+                                            <span className="px-2.5 py-1 bg-[#991B1B] text-[#FAF8F5] text-[10px] font-bold rounded-full">SOS</span>
                                         </button>
                                     </div>
 
-                                    {/* Hotel Timings */}
-                                    <div className="border border-slate-200 rounded p-3 bg-slate-50 grid grid-cols-2 gap-2 text-center">
-                                        <div>
-                                            <div className="text-[10px] uppercase text-slate-500 font-semibold">Check-in</div>
-                                            <div className="font-bold text-slate-900 font-mono">{branch?.checkin_time || '12:00'}</div>
-                                        </div>
-                                        <div>
-                                            <div className="text-[10px] uppercase text-slate-500 font-semibold">Check-out</div>
-                                            <div className="font-bold text-slate-900 font-mono">{branch?.checkout_time || '11:00'}</div>
-                                        </div>
-                                    </div>
-
-                                    {/* Nearby Essentials */}
-                                    <div className="space-y-2">
-                                        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                            Curated Nearby Essentials
+                                    <div className="space-y-2.5 pt-2">
+                                        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#57534E]">
+                                            Nearby Essentials
                                         </div>
                                         {localEssentials.map((spot: any, idx: number) => (
-                                            <div key={idx} className="p-3 border border-slate-200 rounded bg-white flex items-start gap-2.5">
-                                                <MapPin className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                            <div key={idx} className="p-3.5 bg-[#FFFFFF] border border-[#E6E0D6] rounded-2xl flex items-start gap-3">
+                                                <MapPin className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
                                                 <div className="flex-1">
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="font-bold text-slate-900">{spot.name}</span>
-                                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="font-semibold text-xs text-[#1C1917]">{spot.name}</span>
+                                                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#F3EFEA] text-[#57534E]">
                                                             {spot.category}
                                                         </span>
                                                     </div>
-                                                    <div className="text-[11px] text-slate-500 mt-0.5">
+                                                    <div className="text-[11px] text-[#57534E] mt-0.5">
                                                         {spot.distance} · {spot.note}
                                                     </div>
                                                 </div>
@@ -870,219 +899,235 @@ export default function RoomPortal({
                             )}
                         </div>
 
-                        {/* Sticky Live Folio Summary Pill */}
-                        {liveBill && (
-                            <div className="fixed bottom-3 left-1/2 -translate-x-1/2 w-full max-w-md px-4 z-20 pointer-events-none">
+                        <SocialLinksBar branch={branch} />
+
+                        {/* 6. Floating Frosted Glass Bottom Navigation Dock */}
+                        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 w-full max-w-md px-4 z-30 pointer-events-none">
+                            <div className="pointer-events-auto backdrop-blur-md bg-[#1C1917]/95 text-[#FAF8F5] rounded-full px-2 py-1.5 border border-white/10 shadow-xl grid grid-cols-4 items-center text-[11px] font-medium">
                                 <button
-                                    onClick={() => setFolioModalOpen(true)}
-                                    className="pointer-events-auto w-full bg-slate-900 text-white px-4 py-2.5 rounded-full shadow-lg border border-slate-700 flex items-center justify-between text-xs"
+                                    type="button"
+                                    onClick={() => setTab('home')}
+                                    className={`py-2 rounded-full flex flex-col items-center gap-0.5 transition active:scale-[0.96] ${
+                                        tab === 'home' ? 'bg-[#B45309] text-[#FAF8F5]' : 'text-[#E6E0D6]'
+                                    }`}
                                 >
-                                    <span className="flex items-center gap-2 font-semibold">
-                                        <Receipt className="w-4 h-4 text-amber-400" />
-                                        Running Room Bill
-                                    </span>
-                                    <span className="font-mono font-bold text-sm text-amber-400">
-                                        ₹{Number(liveBill.balance ?? 0).toLocaleString('en-IN')} →
-                                    </span>
+                                    <BedDouble className="w-4 h-4" />
+                                    <span>Home</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setTab('food')}
+                                    className={`py-2 rounded-full flex flex-col items-center gap-0.5 transition active:scale-[0.96] ${
+                                        tab === 'food' ? 'bg-[#B45309] text-[#FAF8F5]' : 'text-[#E6E0D6]'
+                                    }`}
+                                >
+                                    <Utensils className="w-4 h-4" />
+                                    <span>Dining</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setTab('facilities')}
+                                    className={`py-2 rounded-full flex flex-col items-center gap-0.5 transition active:scale-[0.96] ${
+                                        tab === 'facilities' ? 'bg-[#B45309] text-[#FAF8F5]' : 'text-[#E6E0D6]'
+                                    }`}
+                                >
+                                    <Compass className="w-4 h-4" />
+                                    <span>Facilities</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setFolioModalOpen(true)}
+                                    className="py-2 rounded-full flex flex-col items-center gap-0.5 text-[#F59E0B] active:scale-[0.96] transition"
+                                >
+                                    <Receipt className="w-4 h-4" />
+                                    <span className="font-semibold">₹{Number(liveBill?.balance ?? 0).toLocaleString('en-IN')}</span>
                                 </button>
                             </div>
-                        )}
+                        </div>
                     </div>
                 )}
             </div>
 
-            {/* Itemized Folio Breakdown Modal */}
-            {folioModalOpen && liveBill && (
-                <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-                    <div className="bg-white w-full max-w-md rounded-t-lg sm:rounded-md border border-slate-200 shadow-xl max-h-[80vh] flex flex-col">
-                        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                            <span className="font-bold text-sm text-slate-900">Itemized Room Folio</span>
-                            <button onClick={() => setFolioModalOpen(false)} className="text-slate-400 hover:text-slate-700">
-                                <X className="w-5 h-5" />
+            {/* Wi-Fi & QR Modal */}
+            {wifiModalOpen && (
+                <div className="fixed inset-0 z-50 bg-[#1C1917]/60 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#FAF8F5] w-full max-w-sm rounded-2xl border border-[#E6E0D6] p-5 space-y-4 text-xs">
+                        <div className="flex items-center justify-between border-b border-[#E6E0D6] pb-3">
+                            <span className="font-editorial text-lg font-semibold text-[#1C1917]">In-Room Wi-Fi</span>
+                            <button onClick={() => setWifiModalOpen(false)}><X className="w-4 h-4 text-[#57534E]" /></button>
+                        </div>
+                        <div className="bg-[#FFFFFF] border border-[#E6E0D6] rounded-xl p-4 flex flex-col items-center gap-3">
+                            <QRCodeSVG value={wifiQrString} size={150} />
+                            <div className="text-center">
+                                <div className="font-semibold text-sm text-[#1C1917]">{branch?.wifi_ssid || 'Hotel Wi-Fi'}</div>
+                                <div className="text-[#57534E] mt-0.5">Password: <span className="font-semibold text-[#1C1917]">{branch?.wifi_password || '—'}</span></div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    navigator.clipboard?.writeText(branch?.wifi_password ?? '');
+                                    setCopiedWifi(true);
+                                    setTimeout(() => setCopiedWifi(false), 2000);
+                                }}
+                                className="w-full py-2.5 bg-[#1C1917] text-[#FAF8F5] font-semibold rounded-full active:scale-[0.98]"
+                            >
+                                {copiedWifi ? <><Check className="w-3.5 h-3.5 inline mr-1" /> Copied</> : 'Copy Password'}
                             </button>
                         </div>
-                        <div className="p-4 overflow-y-auto space-y-2 text-xs">
-                            {liveBill.charges.map((c: any) => (
-                                <div key={c.id} className="flex justify-between py-1.5 border-b border-slate-100">
-                                    <div>
-                                        <div className="font-semibold text-slate-900">{c.description}</div>
-                                        <div className="text-[10px] text-slate-400 uppercase">{c.category}</div>
-                                    </div>
-                                    <span className="font-mono font-semibold">₹{c.total_amount}</span>
+                        <button
+                            type="button"
+                            onClick={() => { setWifiModalOpen(false); setTab('info'); }}
+                            className="w-full py-2 text-[#B45309] font-semibold"
+                        >
+                            Need Help? Open Concierge &amp; Local Info →
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Itemized Folio Breakdown Modal */}
+            {folioModalOpen && liveBill && (
+                <div className="fixed inset-0 z-50 bg-[#1C1917]/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+                    <div className="bg-[#FAF8F5] w-full max-w-md rounded-t-2xl sm:rounded-2xl border border-[#E6E0D6] max-h-[80vh] flex flex-col">
+                        <div className="px-5 py-4 border-b border-[#E6E0D6] flex items-center justify-between">
+                            <span className="font-editorial text-lg font-semibold text-[#1C1917]">Itemized Room Folio</span>
+                            <button onClick={() => setFolioModalOpen(false)}><X className="w-5 h-5 text-[#57534E]" /></button>
+                        </div>
+                        <div className="p-5 overflow-y-auto space-y-2.5 text-xs flex-1">
+                            {(liveBill.charges ?? []).map((c: any) => (
+                                <div key={c.id} className="flex justify-between py-2 border-b border-[#E6E0D6]">
+                                    <span>{c.description}</span>
+                                    <span className="font-semibold">₹{Number(c.total_amount).toLocaleString('en-IN')}</span>
                                 </div>
                             ))}
-                            <div className="pt-2 space-y-1">
-                                <div className="flex justify-between text-slate-600">
-                                    <span>Total Billed</span>
-                                    <span className="font-mono">₹{liveBill.total}</span>
-                                </div>
-                                <div className="flex justify-between text-emerald-700">
-                                    <span>Paid / Advance</span>
-                                    <span className="font-mono">- ₹{liveBill.paid}</span>
-                                </div>
-                                <div className="flex justify-between font-bold text-sm text-slate-900 pt-1 border-t">
-                                    <span>Balance Due</span>
-                                    <span className="font-mono text-rose-600">₹{liveBill.balance}</span>
-                                </div>
+                        </div>
+                        <div className="p-5 bg-[#F3EFEA] border-t border-[#E6E0D6] text-xs space-y-1.5">
+                            <div className="flex justify-between text-[#57534E]"><span>Total Charges</span><span>₹{Number(liveBill.total).toLocaleString('en-IN')}</span></div>
+                            <div className="flex justify-between text-[#3F6212]"><span>Paid / Advance</span><span>-₹{Number(liveBill.paid).toLocaleString('en-IN')}</span></div>
+                            <div className="flex justify-between font-bold text-base text-[#1C1917] pt-2 border-t border-[#E6E0D6]">
+                                <span>Balance Due</span>
+                                <span>₹{Number(liveBill.balance).toLocaleString('en-IN')}</span>
                             </div>
                         </div>
                     </div>
                 </div>
             )}
 
-            {/* Express Late Check-out / Stay Extension Modal */}
+            {/* Late Check-out / Extend Modal */}
             {lateCheckoutOpen && (
-                <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-                    <form onSubmit={submitLateCheckout} className="bg-white w-full max-w-sm rounded-md border border-slate-200 shadow-xl p-4 space-y-3 text-xs">
-                        <div className="flex items-center justify-between border-b pb-2">
-                            <span className="font-bold text-sm text-slate-900">Late Check-out / Extend Stay</span>
-                            <button type="button" onClick={() => setLateCheckoutOpen(false)}>
-                                <X className="w-4 h-4 text-slate-400" />
-                            </button>
+                <div className="fixed inset-0 z-50 bg-[#1C1917]/60 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#FAF8F5] w-full max-w-sm rounded-2xl border border-[#E6E0D6] p-5 space-y-4 text-xs">
+                        <div className="flex items-center justify-between border-b border-[#E6E0D6] pb-3">
+                            <span className="font-editorial text-lg font-semibold text-[#1C1917]">Late Check-out / Extend</span>
+                            <button onClick={() => setLateCheckoutOpen(false)}><X className="w-4 h-4 text-[#57534E]" /></button>
                         </div>
                         <div className="space-y-2">
                             {[
-                                {
-                                    id: 'late_checkout_2h',
-                                    title: '2-Hour Late Check-out',
-                                    fee: `₹${branch?.late_checkout_2h_fee ?? 500}`,
-                                },
-                                {
-                                    id: 'late_checkout_4h',
-                                    title: '4-Hour Late Check-out',
-                                    fee: `₹${branch?.late_checkout_4h_fee ?? 1000}`,
-                                },
-                                {
-                                    id: 'extend_stay',
-                                    title: 'Extend Stay (+1 Night)',
-                                    fee: 'Room Tariff',
-                                },
+                                { key: 'late_checkout_2h', label: '+2 Hours Late Check-out', fee: branch?.late_checkout_2h_fee ?? 500 },
+                                { key: 'late_checkout_4h', label: '+4 Hours Late Check-out', fee: branch?.late_checkout_4h_fee ?? 1000 },
+                                { key: 'extend_stay', label: 'Extend Stay (+1 Night)', fee: null },
                             ].map((opt) => (
                                 <label
-                                    key={opt.id}
-                                    className={`flex items-center justify-between p-2.5 border rounded cursor-pointer ${
-                                        lateChoice === opt.id ? 'border-slate-900 bg-slate-50 font-semibold' : 'border-slate-200'
+                                    key={opt.key}
+                                    className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer ${
+                                        lateChoice === opt.key ? 'border-[#B45309] bg-[#FFFFFF]' : 'border-[#E6E0D6] bg-[#FFFFFF]'
                                     }`}
                                 >
-                                    <span className="flex items-center gap-2">
-                                        <input
-                                            type="radio"
-                                            checked={lateChoice === opt.id}
-                                            onChange={() => setLateChoice(opt.id as any)}
-                                        />
-                                        {opt.title}
+                                    <span className="flex items-center gap-2 font-semibold text-[#1C1917]">
+                                        <input type="radio" checked={lateChoice === opt.key} onChange={() => setLateChoice(opt.key as any)} />
+                                        {opt.label}
                                     </span>
-                                    <span className="font-mono text-slate-700">{opt.fee}</span>
+                                    <span className="font-semibold text-[#B45309]">{opt.fee !== null ? `₹${opt.fee}` : 'Tariff'}</span>
                                 </label>
                             ))}
                         </div>
-                        <textarea
-                            placeholder="Optional note for Front Desk..."
+                        <input
+                            placeholder="Optional notes..."
                             value={lateNotes}
                             onChange={(e) => setLateNotes(e.target.value)}
-                            className="w-full px-2.5 py-2 border border-slate-300 rounded"
-                            rows={2}
+                            className="w-full px-3 py-2 bg-[#FFFFFF] border border-[#E6E0D6] rounded-xl"
                         />
-                        <button type="submit" className="w-full py-2.5 bg-slate-900 text-white font-bold rounded">
+                        <button onClick={submitLateCheckout} className="w-full py-3 bg-[#B45309] text-[#FAF8F5] font-semibold rounded-full active:scale-[0.98]">
                             Send Request to Front Desk
                         </button>
-                    </form>
+                    </div>
                 </div>
             )}
 
-            {/* Cab & Local Sightseeing Modal */}
+            {/* Cab Booking Modal */}
             {cabModalOpen && (
-                <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-                    <form onSubmit={submitCabRequest} className="bg-white w-full max-w-sm rounded-md border border-slate-200 shadow-xl p-4 space-y-3 text-xs">
-                        <div className="flex items-center justify-between border-b pb-2">
-                            <span className="font-bold text-sm text-slate-900">Book Cab / Travel Desk</span>
-                            <button type="button" onClick={() => setCabModalOpen(false)}>
-                                <X className="w-4 h-4 text-slate-400" />
-                            </button>
+                <div className="fixed inset-0 z-50 bg-[#1C1917]/60 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#FAF8F5] w-full max-w-sm rounded-2xl border border-[#E6E0D6] p-5 space-y-3 text-xs">
+                        <div className="flex items-center justify-between border-b border-[#E6E0D6] pb-3">
+                            <span className="font-editorial text-lg font-semibold text-[#1C1917]">Book Cab / Travel Desk</span>
+                            <button onClick={() => setCabModalOpen(false)}><X className="w-4 h-4 text-[#57534E]" /></button>
                         </div>
-                        <div>
-                            <label className="block font-semibold mb-1">Service Type</label>
-                            <select value={cabType} onChange={(e) => setCabType(e.target.value)} className="w-full px-2.5 py-2 border rounded">
-                                <option value="Airport / Station Transfer">Airport / Station Transfer</option>
-                                <option value="Local Hourly Rental">Local Hourly Rental (Sightseeing)</option>
-                                <option value="Outstation Cab">Outstation Cab</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className="block font-semibold mb-1">Pickup Time</label>
-                            <input
-                                type="time"
-                                value={cabPickupTime}
-                                onChange={(e) => setCabPickupTime(e.target.value)}
-                                className="w-full px-2.5 py-2 border rounded"
-                                required
-                            />
-                        </div>
-                        <div>
-                            <label className="block font-semibold mb-1">Destination / Drop Location</label>
-                            <input
-                                type="text"
-                                placeholder="e.g., Jaipur Airport T2"
-                                value={cabDestination}
-                                onChange={(e) => setCabDestination(e.target.value)}
-                                className="w-full px-2.5 py-2 border rounded"
-                            />
-                        </div>
-                        <button type="submit" className="w-full py-2.5 bg-slate-900 text-white font-bold rounded">
-                            Request Cab from Travel Desk
+                        <select value={cabType} onChange={(e) => setCabType(e.target.value)} className="w-full px-3 py-2 bg-[#FFFFFF] border border-[#E6E0D6] rounded-xl">
+                            <option value="Airport / Station Transfer">Airport / Railway Station Transfer</option>
+                            <option value="Local Sightseeing (4h/8h)">Local City Sightseeing</option>
+                            <option value="Outstation Cab">Outstation Cab</option>
+                        </select>
+                        <input type="time" value={cabPickupTime} onChange={(e) => setCabPickupTime(e.target.value)} className="w-full px-3 py-2 bg-[#FFFFFF] border border-[#E6E0D6] rounded-xl" />
+                        <input placeholder="Drop location / Flight #" value={cabDestination} onChange={(e) => setCabDestination(e.target.value)} className="w-full px-3 py-2 bg-[#FFFFFF] border border-[#E6E0D6] rounded-xl" />
+                        <button onClick={submitCabRequest} className="w-full py-3 bg-[#1C1917] text-[#FAF8F5] font-semibold rounded-full active:scale-[0.98]">
+                            Request Cab Arrangement
                         </button>
-                    </form>
+                    </div>
                 </div>
             )}
 
-            {/* Urgent / Medical Assistance Confirmation Modal */}
+            {/* Urgent / SOS Modal */}
             {urgentConfirmOpen && (
-                <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-                    <div className="bg-white w-full max-w-sm rounded-md border border-rose-300 shadow-xl p-4 space-y-3 text-xs">
-                        <div className="flex items-center gap-2 text-rose-600 font-bold text-sm">
-                            <AlertTriangle className="w-5 h-5" /> Urgent / Medical Assistance
-                        </div>
-                        <p className="text-slate-600">
-                            This will immediately trigger a high-priority alert banner on the Front Desk & Duty Manager screen for Room {room.room_number}.
-                        </p>
+                <div className="fixed inset-0 z-50 bg-[#1C1917]/65 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#FAF8F5] w-full max-w-sm rounded-2xl border border-[#991B1B]/40 p-5 space-y-4 text-xs">
+                        <div className="font-editorial text-lg font-semibold text-[#991B1B]">Send Urgent Assistance Alert?</div>
+                        <p className="text-[#57534E]">This immediately alerts Reception and the Duty Manager for Room {room.room_number}.</p>
                         <div className="flex gap-2">
-                            <button
-                                onClick={() => setUrgentConfirmOpen(false)}
-                                className="flex-1 py-2 border border-slate-300 rounded font-semibold"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                onClick={triggerUrgentAlert}
-                                className="flex-1 py-2 bg-rose-600 text-white rounded font-bold"
-                            >
-                                Send Urgent Alert
-                            </button>
+                            <button onClick={() => setUrgentConfirmOpen(false)} className="flex-1 py-2.5 border border-[#E6E0D6] bg-[#FFFFFF] rounded-full font-semibold">Cancel</button>
+                            <button onClick={triggerUrgentAlert} className="flex-1 py-2.5 bg-[#991B1B] text-[#FAF8F5] rounded-full font-semibold">Send SOS Alert</button>
                         </div>
                     </div>
                 </div>
             )}
+
+            {/* Facility Slot Modal */}
+            {facilitySlotTarget && (
+                <div className="fixed inset-0 z-50 bg-[#1C1917]/60 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#FAF8F5] w-full max-w-sm rounded-2xl border border-[#E6E0D6] p-5 space-y-3 text-xs">
+                        <div className="flex items-center justify-between border-b border-[#E6E0D6] pb-3">
+                            <span className="font-editorial text-lg font-semibold text-[#1C1917]">Reserve: {facilitySlotTarget.name}</span>
+                            <button onClick={() => setFacilitySlotTarget(null)}><X className="w-4 h-4 text-[#57534E]" /></button>
+                        </div>
+                        <input type="time" value={slotTime} onChange={(e) => setSlotTime(e.target.value)} className="w-full px-3 py-2 bg-[#FFFFFF] border border-[#E6E0D6] rounded-xl" />
+                        <input type="number" min="1" max="15" value={slotGuests} onChange={(e) => setSlotGuests(Number(e.target.value))} className="w-full px-3 py-2 bg-[#FFFFFF] border border-[#E6E0D6] rounded-xl" />
+                        <button
+                            type="button"
+                            onClick={() => {
+                                router.post(`/g/room/${room.id}/concierge`, {
+                                    request_type: 'cab',
+                                    notes: `Facility Reservation: ${facilitySlotTarget.name} at ${slotTime} for ${slotGuests} guest(s)`,
+                                }, { onSuccess: () => setFacilitySlotTarget(null) });
+                            }}
+                            className="w-full py-3 bg-[#B45309] text-[#FAF8F5] font-semibold rounded-full active:scale-[0.98]"
+                        >
+                            Confirm Reservation Request
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* iOS Safari Add to Home Screen Guide */}
             {showIosGuide && (
-                <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-end justify-center p-4">
-                    <div className="bg-white w-full max-w-md rounded-lg border border-slate-200 shadow-xl p-4 space-y-3 text-xs">
-                        <div className="flex items-center justify-between border-b pb-2">
-                            <span className="font-bold text-sm text-slate-900">Save {branch?.name} to Home Screen</span>
-                            <button onClick={() => setShowIosGuide(false)}>
-                                <X className="w-4 h-4 text-slate-400" />
-                            </button>
+                <div className="fixed inset-0 z-50 bg-[#1C1917]/60 backdrop-blur-sm flex items-end justify-center p-4">
+                    <div className="bg-[#FAF8F5] w-full max-w-md rounded-2xl border border-[#E6E0D6] p-5 space-y-3 text-xs">
+                        <div className="flex items-center justify-between border-b border-[#E6E0D6] pb-2">
+                            <span className="font-editorial text-base font-semibold text-[#1C1917]">Save {branch?.name}</span>
+                            <button onClick={() => setShowIosGuide(false)}><X className="w-4 h-4 text-[#57534E]" /></button>
                         </div>
-                        <div className="space-y-2 text-slate-700">
-                            <p className="flex items-center gap-2">
-                                <span className="w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold">1</span>
-                                Tap the <Share className="w-4 h-4 inline text-sky-600" /> <strong>Share</strong> icon in Safari&apos;s bottom bar.
-                            </p>
-                            <p className="flex items-center gap-2">
-                                <span className="w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold">2</span>
-                                Scroll down and tap <strong>Add to Home Screen</strong>.
-                            </p>
-                        </div>
-                        <button onClick={() => setShowIosGuide(false)} className="w-full py-2 bg-slate-900 text-white font-bold rounded">
+                        <p className="text-[#57534E]">
+                            Tap <Share className="w-3.5 h-3.5 inline text-[#B45309]" /> <strong>Share</strong> in Safari, then choose <strong>Add to Home Screen</strong>.
+                        </p>
+                        <button onClick={() => setShowIosGuide(false)} className="w-full py-2.5 bg-[#1C1917] text-[#FAF8F5] font-semibold rounded-full">
                             Got It
                         </button>
                     </div>

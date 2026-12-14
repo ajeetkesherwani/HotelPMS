@@ -9,7 +9,20 @@ export default function QrStudioIndex({ menuItems, amenities, rooms, branch }: a
     const { t } = useTranslation();
     const [tab, setTab] = useState<'qrs' | 'menu' | 'amenities' | 'portal'>('qrs');
 
-    const menuForm = useForm({ category: 'Starters', name: '', description: '', price: 250, is_veg: true });
+    const menuForm = useForm({
+        category: 'Starters',
+        name: '',
+        description: '',
+        price: 250,
+        is_veg: true,
+        item_type: 'A_LA_CARTE',
+        child_price: '' as string | number,
+        serving_start_time: '07:30',
+        serving_end_time: '10:30',
+        included_items: [] as string[],
+        meal_plan_tag: 'NONE',
+    });
+    const [includedText, setIncludedText] = useState('');
     const amenityForm = useForm({ name: '', is_free: true, price: 0 });
     const portalForm = useForm({
         upi_id: branch?.upi_id ?? '',
@@ -86,23 +99,72 @@ export default function QrStudioIndex({ menuItems, amenities, rooms, branch }: a
 
             {tab === 'menu' && (
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
-                    <form onSubmit={(e) => { e.preventDefault(); menuForm.post('/qr-studio/menu', { onSuccess: () => menuForm.reset('name', 'description') }); }} className="bg-white border border-slate-200 rounded p-4 space-y-3 h-fit">
-                        <div className="font-bold text-slate-900">Add F&B Menu Item</div>
-                        <select value={menuForm.data.category} onChange={(e) => menuForm.setData('category', e.target.value)} className="w-full px-2.5 py-1.5 border rounded">
-                            <option value="Starters">Starters</option>
-                            <option value="Main Course">Main Course</option>
-                            <option value="Beverages">Beverages</option>
-                            <option value="Breakfast">Breakfast</option>
-                        </select>
-                        <input placeholder="Item Name *" value={menuForm.data.name} onChange={(e) => menuForm.setData('name', e.target.value)} className="w-full px-2.5 py-1.5 border rounded" required />
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            menuForm.transform((d) => ({
+                                ...d,
+                                included_items: d.item_type === 'BUFFET'
+                                    ? includedText.split(',').map((s) => s.trim()).filter(Boolean)
+                                    : [],
+                                child_price: d.child_price === '' ? null : Number(d.child_price),
+                            }));
+                            menuForm.post('/qr-studio/menu', {
+                                onSuccess: () => {
+                                    menuForm.reset('name', 'description');
+                                    setIncludedText('');
+                                },
+                            });
+                        }}
+                        className="bg-white border border-slate-200 rounded p-4 space-y-3 h-fit"
+                    >
+                        <div className="font-bold text-slate-900">Add F&amp;B Menu Item / Buffet</div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <select value={menuForm.data.item_type} onChange={(e) => menuForm.setData('item_type', e.target.value)} className="px-2.5 py-1.5 border rounded font-semibold">
+                                <option value="A_LA_CARTE">À La Carte</option>
+                                <option value="BUFFET">Buffet Spread</option>
+                                <option value="COMBO_THALI">Combo / Thali</option>
+                            </select>
+                            <select value={menuForm.data.category} onChange={(e) => menuForm.setData('category', e.target.value)} className="px-2.5 py-1.5 border rounded">
+                                <option value="Starters">Starters</option>
+                                <option value="Main Course">Main Course</option>
+                                <option value="Beverages">Beverages</option>
+                                <option value="Breakfast">Breakfast</option>
+                            </select>
+                        </div>
+                        <input placeholder="Item / Buffet Name *" value={menuForm.data.name} onChange={(e) => menuForm.setData('name', e.target.value)} className="w-full px-2.5 py-1.5 border rounded" required />
                         <input placeholder="Short Description" value={menuForm.data.description} onChange={(e) => menuForm.setData('description', e.target.value)} className="w-full px-2.5 py-1.5 border rounded" />
                         <div className="flex items-center gap-3">
-                            <input type="number" placeholder="Price ₹" value={menuForm.data.price} onChange={(e) => menuForm.setData('price', Number(e.target.value))} className="flex-1 px-2.5 py-1.5 border rounded" required />
+                            <input type="number" placeholder={menuForm.data.item_type === 'BUFFET' ? 'Adult Price ₹' : 'Price ₹'} value={menuForm.data.price} onChange={(e) => menuForm.setData('price', Number(e.target.value))} className="flex-1 px-2.5 py-1.5 border rounded" required />
                             <label className="flex items-center gap-1.5 font-semibold">
                                 <input type="checkbox" checked={menuForm.data.is_veg} onChange={(e) => menuForm.setData('is_veg', e.target.checked)} />
                                 Pure Veg
                             </label>
                         </div>
+
+                        {menuForm.data.item_type === 'BUFFET' && (
+                            <div className="p-3 bg-amber-50 border border-amber-200 rounded space-y-2.5">
+                                <div className="font-bold text-amber-900 text-[11px] uppercase">Buffet Configuration</div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <input type="number" placeholder="Child Price ₹ (opt)" value={menuForm.data.child_price} onChange={(e) => menuForm.setData('child_price', e.target.value)} className="px-2 py-1 border rounded bg-white" />
+                                    <select value={menuForm.data.meal_plan_tag} onChange={(e) => menuForm.setData('meal_plan_tag', e.target.value)} className="px-2 py-1 border rounded bg-white">
+                                        <option value="NONE">No Meal Plan Tag</option>
+                                        <option value="BREAKFAST">BREAKFAST (CP/MAP/AP)</option>
+                                        <option value="LUNCH">LUNCH (AP)</option>
+                                        <option value="DINNER">DINNER (MAP/AP)</option>
+                                    </select>
+                                    <input type="time" value={menuForm.data.serving_start_time} onChange={(e) => menuForm.setData('serving_start_time', e.target.value)} className="px-2 py-1 border rounded bg-white" />
+                                    <input type="time" value={menuForm.data.serving_end_time} onChange={(e) => menuForm.setData('serving_end_time', e.target.value)} className="px-2 py-1 border rounded bg-white" />
+                                </div>
+                                <textarea
+                                    placeholder="Included dishes/counters (comma separated, e.g. Live Dosa Counter, 6 Hot Mains, Salad Bar)"
+                                    value={includedText}
+                                    onChange={(e) => setIncludedText(e.target.value)}
+                                    className="w-full px-2 py-1.5 border rounded bg-white"
+                                    rows={2}
+                                />
+                            </div>
+                        )}
                         <button type="submit" className="w-full py-2 bg-slate-900 text-white font-semibold rounded">Add Menu Item</button>
                     </form>
 

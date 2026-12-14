@@ -11,6 +11,7 @@ class GuestFeedback extends Model
     protected $guarded = ['id'];
 
     protected $casts = [
+        'issue_tags' => 'array',
         'redirected_to_google' => 'boolean',
         'submitted_at' => 'datetime',
     ];

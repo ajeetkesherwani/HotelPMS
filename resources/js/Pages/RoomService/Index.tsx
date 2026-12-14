@@ -157,6 +157,29 @@ export default function RoomServiceIndex({ requests, onDutyStaff }: { requests: 
                                             currentAssigneeId={req.assigned_to}
                                             onAssign={(staffId) => router.post(`/room-service/${req.id}/assign`, { assigned_to: staffId })}
                                         />
+                                        {req.assigned_to && req.status !== 'done' && (
+                                            <div className="flex items-center justify-between gap-2 pt-1">
+                                                <select
+                                                    defaultValue=""
+                                                    onChange={(e) => {
+                                                        if (e.target.value) {
+                                                            router.post(`/room-service/${req.id}/pass`, { reason: e.target.value });
+                                                        }
+                                                    }}
+                                                    className="w-full px-2 py-1 text-[11px] border border-amber-300 bg-amber-50 text-amber-900 rounded font-semibold"
+                                                >
+                                                    <option value="">Need Backup / Pass Task...</option>
+                                                    <option value="Busy in another room">Pass: Busy in another room</option>
+                                                    <option value="Out of stock">Pass: Out of stock</option>
+                                                    <option value="Need maintenance">Pass: Need maintenance</option>
+                                                </select>
+                                            </div>
+                                        )}
+                                        {req.is_escalated_to_reception && (
+                                            <div className="text-[10px] font-bold uppercase text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
+                                                Escalated to Reception (&gt;15m)
+                                            </div>
+                                        )}
                                     </div>
                                 )}
 

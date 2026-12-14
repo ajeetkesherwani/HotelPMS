@@ -11,6 +11,8 @@ use App\Models\CashDrawerShift;
 use App\Models\FolioCharge;
 use App\Models\Guest;
 use App\Models\GuestFeedback;
+use App\Models\HotelFacility;
+use App\Models\HotelGalleryImage;
 use App\Models\Invoice;
 use App\Models\LostFound;
 use App\Models\MaintenanceTicket;
@@ -629,6 +631,113 @@ class DatabaseSeeder extends Seeder
                 'price' => $price,
                 'is_veg' => $veg,
                 'is_available' => true,
+                'item_type' => 'A_LA_CARTE',
+                'meal_plan_tag' => 'NONE',
+            ]);
+        }
+
+        MenuItem::create([
+            'organization_id' => $org->id,
+            'branch_id' => $jaipur->id,
+            'category' => 'Breakfast',
+            'name' => 'Royal Rajasthani Breakfast Buffet',
+            'description' => 'All-you-can-eat heritage breakfast spread with live counters',
+            'price' => 450,
+            'child_price' => 250,
+            'is_veg' => true,
+            'is_available' => true,
+            'item_type' => 'BUFFET',
+            'serving_start_time' => '07:00',
+            'serving_end_time' => '10:30',
+            'included_items' => ['Live Dosa & Omelette Counter', 'Poha & Jalebi', '6 Hot Mains', 'Fresh Cut Fruits & Juices', 'Masala Chai & Filter Coffee'],
+            'meal_plan_tag' => 'BREAKFAST',
+        ]);
+
+        MenuItem::create([
+            'organization_id' => $org->id,
+            'branch_id' => $jaipur->id,
+            'category' => 'Main Course',
+            'name' => 'Grand Maharaja Dinner Buffet',
+            'description' => 'Evening rooftop buffet with live tandoor & dessert bar',
+            'price' => 899,
+            'child_price' => 499,
+            'is_veg' => true,
+            'is_available' => true,
+            'item_type' => 'BUFFET',
+            'serving_start_time' => '19:00',
+            'serving_end_time' => '23:00',
+            'included_items' => ['Live Tandoor Starters', 'Dal Baati Churma', '4 Curries & Assorted Breads', 'Salad Bar', '4 Indian Desserts'],
+            'meal_plan_tag' => 'DINNER',
+        ]);
+
+        // Hotel Facilities
+        HotelFacility::create([
+            'organization_id' => $org->id,
+            'branch_id' => $jaipur->id,
+            'name' => 'Courtyard Swimming Pool',
+            'category' => 'Pool & Leisure',
+            'description' => 'Temperature-controlled outdoor heritage pool with sun loungers.',
+            'access_type' => 'FREE_FOR_GUESTS',
+            'open_time' => '06:30',
+            'close_time' => '21:00',
+            'rules' => 'Nylon swimwear required. Children under 12 must be accompanied.',
+            'action_type' => 'INFO_ONLY',
+            'image_url' => 'https://images.unsplash.com/photo-1582719508461-905c673771fd?w=800&auto=format&fit=crop',
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+
+        HotelFacility::create([
+            'organization_id' => $org->id,
+            'branch_id' => $jaipur->id,
+            'name' => 'Ayurvedic Spa & Wellness',
+            'category' => 'Spa & Wellness',
+            'description' => 'Traditional Abhyanga massage, steam & aromatherapy.',
+            'access_type' => 'PAID',
+            'price_label' => '₹1,499 / 60 min session',
+            'open_time' => '09:00',
+            'close_time' => '21:00',
+            'rules' => 'Prior slot reservation recommended 2 hours before.',
+            'action_type' => 'REQUEST_SLOT_OR_TABLE',
+            'image_url' => 'https://images.unsplash.com/photo-1544161515-4ab6ce6db874?w=800&auto=format&fit=crop',
+            'is_active' => true,
+            'sort_order' => 2,
+        ]);
+
+        HotelFacility::create([
+            'organization_id' => $org->id,
+            'branch_id' => $jaipur->id,
+            'name' => 'Hawa Mahal Rooftop Bar & Lounge',
+            'category' => 'Dining & Bar',
+            'description' => 'Craft cocktails, mocktails, and panoramic Pink City views.',
+            'access_type' => 'PAY_PER_ORDER',
+            'price_label' => 'Pay per order',
+            'open_time' => '17:00',
+            'close_time' => '23:30',
+            'rules' => 'Smart casual dress code after 7 PM.',
+            'action_type' => 'REQUEST_SLOT_OR_TABLE',
+            'image_url' => 'https://images.unsplash.com/photo-1514933651103-005eec06c04b?w=800&auto=format&fit=crop',
+            'is_active' => true,
+            'sort_order' => 3,
+        ]);
+
+        // Hotel Gallery Images
+        $gallery = [
+            ['Property & Lobby', 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1000&auto=format&fit=crop', 'Grand Heritage Courtyard & Poolside', 'Book Direct', null],
+            ['Rooms & Suites', 'https://images.unsplash.com/photo-1611892440504-42a792e24d32?w=1000&auto=format&fit=crop', 'Super Deluxe Heritage Suite', 'Explore Rooms', null],
+            ['Dining & Bar', 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1000&auto=format&fit=crop', 'Rooftop Dining & Live Counters', 'View Food Menu', null],
+            ['Pool & Spa', 'https://images.unsplash.com/photo-1540541338287-41700207dee6?w=1000&auto=format&fit=crop', 'Evening Poolside Cabanas', null, null],
+        ];
+        foreach ($gallery as $idx => [$cat, $url, $cap, $ctaLabel, $ctaRoute]) {
+            HotelGalleryImage::create([
+                'organization_id' => $org->id,
+                'branch_id' => $jaipur->id,
+                'category' => $cat,
+                'image_url' => $url,
+                'caption' => $cap,
+                'cta_label' => $ctaLabel,
+                'cta_route' => $ctaRoute,
+                'sort_order' => $idx + 1,
             ]);
         }
 
@@ -753,5 +862,7 @@ class DatabaseSeeder extends Seeder
             'redirected_to_google' => false,
             'submitted_at' => now()->subDays(3),
         ]);
+
+        $this->call(SaasPlatformSeeder::class);
     }
 }

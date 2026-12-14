@@ -3,7 +3,9 @@ export type SoundEventType =
     | 'HOUSEKEEPING_REQUEST'
     | 'NEW_BOOKING'
     | 'CONCIERGE_APPROVAL'
-    | 'EMERGENCY_SOS';
+    | 'EMERGENCY_SOS'
+    | 'STAFF_REMINDER'
+    | 'RECEPTION_ESCALATION';
 
 export type BuiltInSoundKey =
     | 'brass-bell'
@@ -47,6 +49,8 @@ export const EVENT_CHANNELS: { key: SoundEventType; label: string; description: 
     { key: 'NEW_BOOKING', label: 'New Booking', description: 'New QR self-booking or online pre-check-in' },
     { key: 'CONCIERGE_APPROVAL', label: 'Concierge & Approval', description: 'Late check-out, cab booking, or discount approval' },
     { key: 'EMERGENCY_SOS', label: 'Emergency SOS', description: 'Urgent / medical assistance from Guest Room QR' },
+    { key: 'STAFF_REMINDER', label: 'Staff Reminder (+5m)', description: 'Second louder ringtone when assigned task is unstarted' },
+    { key: 'RECEPTION_ESCALATION', label: 'Reception Escalation (+15m)', description: 'Urgent alarm at Front Desk & Owner for unstarted tasks' },
 ];
 
 class SoundEngine {

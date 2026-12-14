@@ -50,6 +50,13 @@ class SettingsController extends Controller
             'sla_food_minutes' => ['nullable', 'integer', 'min:1', 'max:240'],
             'sla_housekeeping_minutes' => ['nullable', 'integer', 'min:1', 'max:240'],
             'sla_maintenance_minutes' => ['nullable', 'integer', 'min:1', 'max:1440'],
+            'staff_reminder_delay_minutes' => ['nullable', 'integer', 'min:1', 'max:120'],
+            'reception_escalation_delay_minutes' => ['nullable', 'integer', 'min:1', 'max:240'],
+            'google_review_url' => ['nullable', 'url', 'max:255'],
+            'instagram_url' => ['nullable', 'url', 'max:255'],
+            'facebook_url' => ['nullable', 'url', 'max:255'],
+            'youtube_url' => ['nullable', 'url', 'max:255'],
+            'website_url' => ['nullable', 'url', 'max:255'],
             'logo' => ['nullable', 'image', 'max:2048'],
         ]);
 
@@ -69,8 +76,8 @@ class SettingsController extends Controller
         $user = $request->user();
         $org = Organization::findOrFail($user->organization_id);
 
-        if ($org->branches()->count() >= $org->max_branches) {
-            return back()->with('error', "Your {$org->subscription_plan} plan allows up to {$org->max_branches} branches. Upgrade to add more.");
+        if ($err = \App\Services\PlanEnforcementService::checkQuota($user->organization_id, 'branches', 1)) {
+            return back()->with('error', $err);
         }
 
         $data = $request->validate([
@@ -96,25 +103,8 @@ class SettingsController extends Controller
 
     public function updatePlan(Request $request)
     {
-        $org = Organization::findOrFail($request->user()->organization_id);
-        $plan = $request->validate([
-            'subscription_plan' => ['required', 'in:free_trial,starter,pro,enterprise'],
-        ])['subscription_plan'];
-
-        $limits = match ($plan) {
-            'free_trial' => ['max_rooms' => 15, 'max_branches' => 1, 'ota_sync_enabled' => false, 'multi_branch_enabled' => false],
-            'starter' => ['max_rooms' => 25, 'max_branches' => 1, 'ota_sync_enabled' => false, 'multi_branch_enabled' => false],
-            'pro' => ['max_rooms' => 75, 'max_branches' => 5, 'ota_sync_enabled' => true, 'multi_branch_enabled' => true],
-            'enterprise' => ['max_rooms' => 500, 'max_branches' => 50, 'ota_sync_enabled' => true, 'multi_branch_enabled' => true],
-        };
-
-        $org->update([
-            'subscription_plan' => $plan,
-            'plan_valid_until' => now()->addYear(),
-            ...$limits,
-        ]);
-
-        return back()->with('success', "Subscription updated to " . strtoupper($plan) . " plan.");
+        return redirect()->route('owner.subscription')
+            ->with('error', 'Plan changes must be completed via Subscription & Billing checkout or by Platform Super Admin.');
     }
 
     public function updateSounds(Request $request)
@@ -147,7 +137,7 @@ class SettingsController extends Controller
         $branch = TenantContext::activeBranch($request);
 
         $data = $request->validate([
-            'event_type' => ['required', 'in:FOOD_ORDER,HOUSEKEEPING_REQUEST,NEW_BOOKING,CONCIERGE_APPROVAL,EMERGENCY_SOS'],
+            'event_type' => ['required', 'in:FOOD_ORDER,HOUSEKEEPING_REQUEST,NEW_BOOKING,CONCIERGE_APPROVAL,EMERGENCY_SOS,STAFF_REMINDER,RECEPTION_ESCALATION'],
             'audio' => ['required', 'file', 'mimes:mp3,wav,mpeg', 'max:512'],
         ]);
 
@@ -174,5 +164,144 @@ class SettingsController extends Controller
         );
 
         return response()->json(['url' => $url]);
+    }
+
+    public function facilities(Request $request)
+    {
+        $user = $request->user();
+        $branchIds = TenantContext::branchIdsScope($request);
+
+        $facilities = \App\Models\HotelFacility::where('organization_id', $user->organization_id)
+            ->whereIn('branch_id', $branchIds)
+            ->orderBy('sort_order')
+            ->latest('id')
+            ->get();
+
+        return Inertia::render('Settings/Facilities', [
+            'facilities' => $facilities,
+        ]);
+    }
+
+    public function storeFacility(Request $request)
+    {
+        $user = $request->user();
+        $branch = TenantContext::activeBranch($request);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'category' => ['required', 'string', 'max:80'],
+            'description' => ['nullable', 'string', 'max:500'],
+            'access_type' => ['required', 'in:FREE_FOR_GUESTS,PAID,PAY_PER_ORDER'],
+            'price_label' => ['nullable', 'string', 'max:80'],
+            'open_time' => ['nullable', 'string', 'max:10'],
+            'close_time' => ['nullable', 'string', 'max:10'],
+            'rules' => ['nullable', 'string', 'max:300'],
+            'action_type' => ['required', 'in:INFO_ONLY,REQUEST_SLOT_OR_TABLE,OPEN_BAR_MENU'],
+            'image_url' => ['nullable', 'string', 'max:500'],
+            'image' => ['nullable', 'image', 'max:4096'],
+        ]);
+
+        $imageUrl = $data['image_url'] ?? null;
+        if ($request->hasFile('image')) {
+            $imageUrl = '/storage/' . $request->file('image')->store('facilities', 'public');
+        }
+        unset($data['image']);
+
+        \App\Models\HotelFacility::create([
+            ...$data,
+            'image_url' => $imageUrl,
+            'organization_id' => $user->organization_id,
+            'branch_id' => $branch->id,
+            'is_active' => true,
+            'sort_order' => \App\Models\HotelFacility::where('branch_id', $branch->id)->count() + 1,
+        ]);
+
+        return back()->with('success', 'Hotel facility added.');
+    }
+
+    public function toggleFacility(Request $request, \App\Models\HotelFacility $facility)
+    {
+        abort_unless($facility->organization_id === $request->user()->organization_id, 403);
+        $facility->update(['is_active' => ! $facility->is_active]);
+
+        return back()->with('success', 'Facility visibility updated.');
+    }
+
+    public function deleteFacility(Request $request, \App\Models\HotelFacility $facility)
+    {
+        abort_unless($facility->organization_id === $request->user()->organization_id, 403);
+        $facility->delete();
+
+        return back()->with('success', 'Facility removed.');
+    }
+
+    public function gallery(Request $request)
+    {
+        $user = $request->user();
+        $branchIds = TenantContext::branchIdsScope($request);
+
+        $images = \App\Models\HotelGalleryImage::where('organization_id', $user->organization_id)
+            ->whereIn('branch_id', $branchIds)
+            ->orderBy('sort_order')
+            ->latest('id')
+            ->get();
+
+        return Inertia::render('Settings/Gallery', [
+            'images' => $images,
+        ]);
+    }
+
+    public function storeGalleryImage(Request $request)
+    {
+        $user = $request->user();
+        $branch = TenantContext::activeBranch($request);
+
+        $data = $request->validate([
+            'category' => ['required', 'string', 'max:80'],
+            'image_url' => ['nullable', 'string', 'max:500'],
+            'image' => ['nullable', 'image', 'max:4096'],
+            'caption' => ['nullable', 'string', 'max:200'],
+            'cta_label' => ['nullable', 'string', 'max:60'],
+            'cta_route' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        $imageUrl = $data['image_url'] ?? '';
+        if ($request->hasFile('image')) {
+            $imageUrl = '/storage/' . $request->file('image')->store('gallery', 'public');
+        }
+        unset($data['image']);
+
+        if (! $imageUrl) {
+            return back()->with('error', 'Please upload a photo or provide an image URL.');
+        }
+
+        \App\Models\HotelGalleryImage::create([
+            ...$data,
+            'image_url' => $imageUrl,
+            'organization_id' => $user->organization_id,
+            'branch_id' => $branch->id,
+            'sort_order' => \App\Models\HotelGalleryImage::where('branch_id', $branch->id)->count() + 1,
+        ]);
+
+        return back()->with('success', 'Gallery photo added.');
+    }
+
+    public function reorderGalleryImage(Request $request, \App\Models\HotelGalleryImage $galleryImage)
+    {
+        abort_unless($galleryImage->organization_id === $request->user()->organization_id, 403);
+        $direction = $request->input('direction', 'up');
+        $galleryImage->update([
+            'sort_order' => max(1, $galleryImage->sort_order + ($direction === 'up' ? -1 : 1)),
+        ]);
+
+        return back();
+    }
+
+    public function deleteGalleryImage(Request $request, \App\Models\HotelGalleryImage $galleryImage)
+    {
+        abort_unless($galleryImage->organization_id === $request->user()->organization_id, 403);
+        $galleryImage->delete();
+
+        return back()->with('success', 'Photo deleted.');
     }
 }

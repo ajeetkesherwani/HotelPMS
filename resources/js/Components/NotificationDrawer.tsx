@@ -55,6 +55,10 @@ function getEventMeta(eventType: string) {
             return { label: 'Discount Approval', icon: Tag, badgeCls: 'bg-violet-50 text-violet-700 border-violet-200' };
         case 'EMERGENCY_SOS':
             return { label: 'Emergency SOS', icon: AlertTriangle, badgeCls: 'bg-rose-600 text-white border-rose-700' };
+        case 'STAFF_REMINDER':
+            return { label: 'Staff Reminder', icon: Clock, badgeCls: 'bg-amber-500 text-slate-950 border-amber-600' };
+        case 'RECEPTION_ESCALATION':
+            return { label: 'Reception Escalation', icon: AlertTriangle, badgeCls: 'bg-rose-600 text-white border-rose-700 animate-pulse' };
         default:
             return { label: 'Concierge', icon: Clock, badgeCls: 'bg-amber-50 text-amber-800 border-amber-200' };
     }

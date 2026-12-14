@@ -74,7 +74,7 @@ export default function Login() {
                         <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
                             Demo Role Quick-Fill (Password: password)
                         </div>
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             <button
                                 type="button"
                                 onClick={() => quickLogin('owner@rajwadahotels.in')}
@@ -95,6 +95,13 @@ export default function Login() {
                                 className="px-2 py-1.5 text-xs font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 rounded"
                             >
                                 Housekeeping
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => quickLogin('superadmin@inroomer.in')}
+                                className="px-2 py-1.5 text-xs font-medium bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-200 rounded"
+                            >
+                                Super Admin
                             </button>
                         </div>
                     </div>

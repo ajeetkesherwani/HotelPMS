@@ -37,6 +37,7 @@ class HandleInertiaRequests extends Middleware
                     'email' => $user->email,
                     'mobile' => $user->mobile,
                     'role' => $user->role,
+                    'is_super_admin' => (bool) $user->is_super_admin,
                     'can_apply_discount' => $user->can_apply_discount,
                     'max_discount_percent' => $user->max_discount_percent,
                     'locale' => $user->locale,
@@ -58,10 +59,22 @@ class HandleInertiaRequests extends Middleware
                     ->whereIn('branch_id', $branchIds)
                     ->whereIn('status', ['new', 'on_the_way'])
                     ->count(),
-            ] : ['pendingApprovals' => 0, 'newServiceRequests' => 0],
+                'myOpenTasksCount' => ServiceRequest::where('assigned_to', $user->id)->whereNotIn('status', ['done'])->count()
+                    + \App\Models\MaintenanceTicket::where('assigned_to', $user->id)->whereNotIn('status', ['fixed'])->count(),
+            ] : ['pendingApprovals' => 0, 'newServiceRequests' => 0, 'myOpenTasksCount' => 0],
             'locale' => $request->session()->get('locale', $user?->locale ?? 'en'),
             'vapidPublicKey' => config('services.webpush.public_key'),
             'soundSettings' => $user ? NotificationSoundSetting::forBranch($user->organization_id, $activeBranch?->id ?? $user->branch_id) : null,
+            'impersonation' => $request->session()->has('impersonating_from_admin_id') ? [
+                'active' => true,
+                'organization_name' => $organization?->name,
+            ] : null,
+            'announcements' => $user && ! $user->is_super_admin
+                ? \App\Models\PlatformAnnouncement::where('is_active', true)->latest('id')->get()
+                : [],
+            'planEnforcement' => $user && ! $user->is_super_admin
+                ? \App\Services\PlanEnforcementService::getUsageAndLimits($user->organization_id)
+                : null,
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

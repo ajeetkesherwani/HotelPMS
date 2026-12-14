@@ -56,7 +56,7 @@ class GuestPortalController extends Controller
         $menuItems = MenuItem::where('branch_id', $room->branch_id)->where('is_available', true)->get();
         $amenities = AmenityItem::where('branch_id', $room->branch_id)->where('is_available', true)->get();
         $requests = $booking
-            ? ServiceRequest::where('booking_id', $booking->id)->where('room_id', $room->id)->latest('id')->get()
+            ? ServiceRequest::with('assignee:id,name')->where('booking_id', $booking->id)->where('room_id', $room->id)->latest('id')->get()
             : collect();
         $conciergeRequests = $booking
             ? ConciergeRequest::where('booking_id', $booking->id)->where('room_id', $room->id)->latest('id')->get()
@@ -73,6 +73,15 @@ class GuestPortalController extends Controller
             ['category' => 'Medical', 'name' => 'City Care Multispecialty Clinic', 'distance' => '1.1 km · 5 min drive', 'note' => '24/7 Emergency'],
         ];
 
+        $facilities = \App\Models\HotelFacility::where('branch_id', $room->branch_id)
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->get();
+
+        $galleryImages = \App\Models\HotelGalleryImage::where('branch_id', $room->branch_id)
+            ->orderBy('sort_order')
+            ->get();
+
         return Inertia::render('Guest/RoomPortal', [
             'room' => $room,
             'branch' => $room->branch,
@@ -83,9 +92,12 @@ class GuestPortalController extends Controller
             'promoOptIn' => (bool) $promoOptIn,
             'guestName' => $verified ? $booking->guest?->name : null,
             'bookingId' => $verified ? $booking->id : null,
+            'mealPlan' => $verified ? ($booking->meal_plan ?? 'EP') : 'EP',
             'checkOutDate' => $verified ? $booking->check_out_date?->format('Y-m-d') : null,
             'menuItems' => $verified ? $menuItems : [],
             'amenities' => $verified ? $amenities : [],
+            'facilities' => $facilities,
+            'galleryImages' => $galleryImages,
             'requests' => $verified ? $requests : [],
             'conciergeRequests' => $verified ? $conciergeRequests : [],
             'localEssentials' => $room->branch?->local_essentials ?: $defaultEssentials,
@@ -437,43 +449,63 @@ class GuestPortalController extends Controller
         return back()->with('success', 'Online Pre-Check-in completed! Reception has been notified.');
     }
 
-    public function feedback(string $token)
+    public function feedback(Request $request, string $token)
     {
-        $booking = Booking::with(['guest', 'branch'])->where('feedback_token', $token)->firstOrFail();
+        $booking = Booking::with(['guest', 'branch', 'bookingRooms.room'])->where('feedback_token', $token)->firstOrFail();
 
         return Inertia::render('Guest/Feedback', [
             'booking' => $booking,
             'branch' => $booking->branch,
+            'existingFeedback' => GuestFeedback::where('booking_id', $booking->id)->latest('id')->first(),
         ]);
     }
 
     public function submitFeedback(Request $request, string $token)
     {
-        $booking = Booking::with(['guest', 'branch'])->where('feedback_token', $token)->firstOrFail();
+        $booking = Booking::with(['guest', 'branch', 'bookingRooms.room'])->where('feedback_token', $token)->firstOrFail();
 
         $data = $request->validate([
             'rating' => ['required', 'integer', 'min:1', 'max:5'],
+            'issue_tags' => ['nullable', 'array'],
             'comment' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $redirectToGoogle = $data['rating'] >= 4 && ! empty($booking->branch?->google_review_url);
+        $roomNumber = $booking->bookingRooms->first()?->room?->room_number;
+        $isLow = $data['rating'] <= 3;
 
         GuestFeedback::create([
             'organization_id' => $booking->organization_id,
             'branch_id' => $booking->branch_id,
             'booking_id' => $booking->id,
             'guest_name' => $booking->guest?->name ?? 'Guest',
+            'room_number' => $roomNumber,
             'rating' => $data['rating'],
+            'issue_tags' => $data['issue_tags'] ?? [],
             'comment' => $data['comment'] ?? null,
             'redirected_to_google' => $redirectToGoogle,
+            'resolution_status' => $isLow ? 'NEEDS_FOLLOWUP' : 'RESOLVED',
             'submitted_at' => now(),
         ]);
 
-        if ($redirectToGoogle) {
-            return Inertia::location($booking->branch->google_review_url);
+        if ($isLow) {
+            StaffNotification::emit([
+                'organization_id' => $booking->organization_id,
+                'branch_id' => $booking->branch_id,
+                'target_roles' => ['owner'],
+                'event_type' => 'CONCIERGE_APPROVAL',
+                'title' => "Private Recovery Alert: {$data['rating']}★ Rating · Room " . ($roomNumber ?? '—'),
+                'message' => ($booking->guest?->name ?? 'Guest') . ': ' . ($data['comment'] ?: implode(', ', $data['issue_tags'] ?? ['Needs follow-up'])),
+                'room_number' => $roomNumber,
+                'entity_type' => 'feedback',
+                'entity_id' => $booking->id,
+                'redirect_url' => '/dashboard/reports/reviews',
+            ]);
         }
 
-        return back()->with('success', 'Thank you for your feedback! Our management team will review it personally.');
+        return back()->with('success', $redirectToGoogle
+            ? 'Thank you for the wonderful rating!'
+            : 'Thank you for your honest feedback! Our manager will review this privately.');
     }
 
     public function publicInvoice(string $token)

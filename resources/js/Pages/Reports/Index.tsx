@@ -1,5 +1,5 @@
 import React from 'react';
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import { useTranslation } from '@/i18n/translations';
 import { Clock, Download, Printer, Star } from 'lucide-react';
@@ -29,6 +29,9 @@ export default function ReportsIndex({
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4 no-print">
                 <div className="text-xs text-slate-600">Executive Analytics, GSTR-1 Filing, Police Register & Foreigner Form C</div>
                 <div className="flex flex-wrap gap-2">
+                    <Link href="/dashboard/reports/reviews" className="px-3 py-1.5 bg-amber-500 text-slate-950 text-xs font-bold rounded flex items-center gap-1.5">
+                        <Star className="w-3.5 h-3.5" /> Reputation &amp; Reviews
+                    </Link>
                     <a href="/reports/gstr1" className="px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded flex items-center gap-1.5">
                         <Download className="w-3.5 h-3.5" /> {t('gst_export')}
                     </a>
@@ -167,12 +170,13 @@ export default function ReportsIndex({
                                     <th className="px-3 py-2 text-right">Completed</th>
                                     <th className="px-3 py-2 text-right">Avg. TAT (mins)</th>
                                     <th className="px-3 py-2 text-right">Fastest / Slowest</th>
+                                    <th className="px-3 py-2 text-right">Escalated (&gt;15m)</th>
                                     <th className="px-3 py-2">On-Time SLA %</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
                                 {staffSlaAnalytics.leaderboard.length === 0 ? (
-                                    <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">No assigned staff tasks in this period.</td></tr>
+                                    <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-400">No assigned staff tasks in this period.</td></tr>
                                 ) : staffSlaAnalytics.leaderboard.map((row: any) => (
                                     <tr key={row.staff_id}>
                                         <td className="px-3 py-2">
@@ -183,6 +187,9 @@ export default function ReportsIndex({
                                         <td className="px-3 py-2 text-right font-mono font-bold">{row.completed_count}</td>
                                         <td className="px-3 py-2 text-right font-mono">{row.avg_completion_mins}m</td>
                                         <td className="px-3 py-2 text-right font-mono">{row.fastest_mins}m / {row.slowest_mins}m</td>
+                                        <td className={`px-3 py-2 text-right font-mono font-bold ${row.escalated_count > 0 ? 'text-rose-600' : 'text-slate-500'}`}>
+                                            {row.escalated_count ?? 0}
+                                        </td>
                                         <td className="px-3 py-2">
                                             <div className="flex items-center gap-2">
                                                 <div className="w-24 h-2 bg-slate-200 rounded overflow-hidden">

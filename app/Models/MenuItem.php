@@ -10,6 +10,8 @@ class MenuItem extends Model
 
     protected $casts = [
         'price' => 'float',
+        'child_price' => 'float',
+        'included_items' => 'array',
         'is_veg' => 'boolean',
         'is_available' => 'boolean',
     ];

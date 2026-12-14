@@ -136,6 +136,11 @@ class RateInventoryController extends Controller
             'end_number' => ['required', 'integer', 'gte:start_number'],
         ]);
 
+        $countToCreate = ($data['end_number'] - $data['start_number']) + 1;
+        if ($err = \App\Services\PlanEnforcementService::checkQuota($user->organization_id, 'rooms', $countToCreate)) {
+            return back()->with('error', $err);
+        }
+
         $created = 0;
         for ($n = $data['start_number']; $n <= $data['end_number']; $n++) {
             $exists = Room::where('branch_id', $branch->id)->where('room_number', (string) $n)->exists();
@@ -200,6 +205,9 @@ class RateInventoryController extends Controller
     public function storePricingRule(Request $request)
     {
         $user = $request->user();
+        if (! \App\Services\PlanEnforcementService::hasFeature($user->organization_id, 'smartPricing')) {
+            return back()->with('error', 'Smart Yield Pricing requires Boutique Pro or Enterprise plan. Please upgrade.');
+        }
         $branch = TenantContext::activeBranch($request);
 
         $data = $request->validate([
@@ -221,6 +229,9 @@ class RateInventoryController extends Controller
     public function saveIcal(Request $request, RoomCategory $category)
     {
         abort_unless($category->organization_id === $request->user()->organization_id, 403);
+        if (! \App\Services\PlanEnforcementService::hasFeature($request->user()->organization_id, 'otaSync')) {
+            return back()->with('error', 'OTA iCal Sync requires Boutique Pro or Enterprise plan. Please upgrade.');
+        }
         $category->update(['ical_import_url' => $request->input('ical_import_url')]);
 
         return back()->with('success', 'OTA iCal sync link saved.');

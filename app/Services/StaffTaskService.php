@@ -201,6 +201,7 @@ class StaffTaskService
                 'completion_mins' => ($isDone && $created && $completed) ? $created->diffInMinutes($completed) : null,
                 'is_done' => $isDone,
                 'is_overdue' => ! $isDone && $breached,
+                'is_escalated' => (bool) $sr->is_escalated_to_reception,
                 'on_time' => $isDone ? ! $breached : null,
             ]);
         }
@@ -221,6 +222,7 @@ class StaffTaskService
                 'completion_mins' => ($isDone && $created && $completed) ? $created->diffInMinutes($completed) : null,
                 'is_done' => $isDone,
                 'is_overdue' => ! $isDone && $breached,
+                'is_escalated' => (bool) $tk->is_escalated_to_reception,
                 'on_time' => $isDone ? ! $breached : null,
             ]);
         }
@@ -247,6 +249,7 @@ class StaffTaskService
                     'avg_completion_mins' => $compTimes->isNotEmpty() ? round($compTimes->avg(), 1) : 0,
                     'fastest_mins' => $compTimes->isNotEmpty() ? $compTimes->min() : 0,
                     'slowest_mins' => $compTimes->isNotEmpty() ? $compTimes->max() : 0,
+                    'escalated_count' => $group->where('is_escalated', true)->count(),
                     'on_time_pct' => $done->count() > 0 ? round(($onTime / $done->count()) * 100) : 100,
                 ];
             })

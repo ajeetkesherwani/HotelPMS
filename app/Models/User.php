@@ -26,6 +26,7 @@ class User extends Authenticatable
         'max_discount_percent' => 'float',
         'monthly_salary' => 'float',
         'is_login_enabled' => 'boolean',
+        'is_super_admin' => 'boolean',
     ];
 
     public function organization(): BelongsTo

@@ -244,6 +244,7 @@ export default function AppLayout({ title, children }: { title?: string; childre
         { label: t('stock_hr'), href: '/stock-hr', icon: Package, roles: ['owner'] },
         { label: 'Marketing & Offers', href: '/marketing', icon: Megaphone, roles: ['owner'] },
         { label: t('reports'), href: '/reports', icon: FileSpreadsheet, roles: ['owner'] },
+        { label: 'Subscription & Billing', href: '/dashboard/subscription', icon: IndianRupee, roles: ['owner'] },
         { label: t('settings'), href: '/settings', icon: Settings, roles: ['owner'] },
     ].filter((item) => item.roles.includes(role));
 
@@ -348,6 +349,24 @@ export default function AppLayout({ title, children }: { title?: string; childre
                     </span>
                 </button>
 
+                {role !== 'owner' && (
+                    <button
+                        onClick={() => {
+                            const openCount = (props.badges as any)?.myOpenTasksCount ?? 0;
+                            if (openCount > 0) {
+                                if (confirm(`You have ${openCount} open task(s) assigned. Hand them over to Front Desk and end shift?`)) {
+                                    router.post('/stock-hr/clock-out', { force_handover: true });
+                                }
+                            } else {
+                                router.post('/stock-hr/clock-out');
+                            }
+                        }}
+                        className="w-full px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-amber-400"
+                    >
+                        End Shift {((props.badges as any)?.myOpenTasksCount ?? 0) > 0 ? `(${(props.badges as any).myOpenTasksCount} open)` : ''}
+                    </button>
+                )}
+
                 <div className="flex items-center justify-between px-1">
                     <div className="min-w-0">
                         <div className="text-xs font-semibold text-white truncate">{user?.name}</div>
@@ -389,6 +408,17 @@ export default function AppLayout({ title, children }: { title?: string; childre
 
             {/* Main Content */}
             <div className="flex-1 flex flex-col min-w-0">
+                {(props as any).impersonation?.active && (
+                    <div className="bg-violet-700 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between no-print">
+                        <span>Viewing as {(props as any).impersonation.organization_name}</span>
+                        <button
+                            onClick={() => router.post('/exit-impersonation')}
+                            className="px-3 py-1 bg-white text-violet-900 font-bold rounded"
+                        >
+                            Exit Impersonation
+                        </button>
+                    </div>
+                )}
                 <header className="bg-white border-b border-slate-200 px-4 lg:px-6 h-14 flex items-center justify-between sticky top-0 z-30 no-print">
                     <div className="flex items-center gap-3">
                         <button
@@ -522,6 +552,14 @@ export default function AppLayout({ title, children }: { title?: string; childre
                         </span>
                     </div>
                 </header>
+
+                {role === 'owner' && Array.isArray((props as any).announcements) && (props as any).announcements.length > 0 && (
+                    <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2 no-print">
+                        <span>
+                            <strong>{(props as any).announcements[0].title}:</strong> {(props as any).announcements[0].message}
+                        </span>
+                    </div>
+                )}
 
                 {liveToast && (
                     <div className="bg-slate-900 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between no-print">

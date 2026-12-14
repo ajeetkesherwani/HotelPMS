@@ -52,10 +52,18 @@ class QrStudioController extends Controller
             'description' => ['nullable', 'string', 'max:255'],
             'price' => ['required', 'numeric', 'min:0'],
             'is_veg' => ['boolean'],
+            'item_type' => ['nullable', 'in:A_LA_CARTE,BUFFET,COMBO_THALI'],
+            'child_price' => ['nullable', 'numeric', 'min:0'],
+            'serving_start_time' => ['nullable', 'string', 'max:10'],
+            'serving_end_time' => ['nullable', 'string', 'max:10'],
+            'included_items' => ['nullable', 'array'],
+            'meal_plan_tag' => ['nullable', 'in:BREAKFAST,LUNCH,DINNER,NONE'],
         ]);
 
         MenuItem::create([
             ...$data,
+            'item_type' => $data['item_type'] ?? 'A_LA_CARTE',
+            'meal_plan_tag' => $data['meal_plan_tag'] ?? 'NONE',
             'organization_id' => $user->organization_id,
             'branch_id' => $branch->id,
             'is_available' => true,

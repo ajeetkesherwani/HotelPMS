@@ -16,7 +16,9 @@ class ServiceRequest extends Model
         'assigned_at' => 'datetime',
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
+        'last_alerted_at' => 'datetime',
         'is_sla_breached' => 'boolean',
+        'is_escalated_to_reception' => 'boolean',
     ];
 
     public function room(): BelongsTo

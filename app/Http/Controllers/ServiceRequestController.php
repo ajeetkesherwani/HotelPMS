@@ -49,7 +49,13 @@ class ServiceRequestController extends Controller
             'assigned_to' => $staff->id,
             'assigned_by_user_id' => $user->id,
             'assigned_at' => now(),
+            'escalation_level' => 0,
+            'last_alerted_at' => now(),
+            'is_escalated_to_reception' => false,
+            'pass_reason' => null,
         ]);
+
+        StaffNotification::acknowledgeEntity('service_request', $serviceRequest->id, $user->id);
 
         $serviceRequest->loadMissing('room');
         StaffNotification::emit([
@@ -84,6 +90,44 @@ class ServiceRequestController extends Controller
         StaffNotification::acknowledgeEntity('service_request', $serviceRequest->id, $user->id);
 
         return back()->with('success', 'Task claimed and started.');
+    }
+
+    public function passTask(Request $request, ServiceRequest $serviceRequest)
+    {
+        $user = $request->user();
+        abort_unless($serviceRequest->organization_id === $user->organization_id, 403);
+
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:200'],
+        ]);
+
+        $serviceRequest->update([
+            'assigned_to' => null,
+            'assigned_by_user_id' => null,
+            'assigned_at' => null,
+            'started_at' => null,
+            'status' => 'new',
+            'escalation_level' => 0,
+            'pass_reason' => $data['reason'],
+        ]);
+
+        $serviceRequest->loadMissing('room');
+        $roomNo = $serviceRequest->room?->room_number ?? '?';
+
+        StaffNotification::emit([
+            'organization_id' => $serviceRequest->organization_id,
+            'branch_id' => $serviceRequest->branch_id,
+            'target_roles' => ['front_desk', 'owner'],
+            'event_type' => 'CONCIERGE_APPROVAL',
+            'title' => "Task Passed by {$user->name} · Room {$roomNo}",
+            'message' => "Reason: {$data['reason']}. Needs immediate reassignment.",
+            'room_number' => $roomNo,
+            'entity_type' => 'service_request',
+            'entity_id' => $serviceRequest->id,
+            'redirect_url' => "/room-service?highlight={$serviceRequest->id}",
+        ]);
+
+        return back()->with('success', 'Task returned to Front Desk.');
     }
 
     public function updateStatus(Request $request, ServiceRequest $serviceRequest)

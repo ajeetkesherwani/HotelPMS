@@ -155,4 +155,49 @@ class ReportsController extends Controller
             'Content-Disposition' => 'attachment; filename="Form-C-Foreign-Guests.csv"',
         ]);
     }
+
+    public function reviews(Request $request)
+    {
+        $user = $request->user();
+        $branchIds = TenantContext::branchIdsScope($request);
+
+        $totalCheckouts = Booking::where('organization_id', $user->organization_id)
+            ->whereIn('branch_id', $branchIds)
+            ->where('status', 'checked_out')
+            ->count();
+
+        $feedbacks = GuestFeedback::with(['booking.guest'])
+            ->where('organization_id', $user->organization_id)
+            ->whereIn('branch_id', $branchIds)
+            ->latest('id')
+            ->get();
+
+        $totalReviews = $feedbacks->count();
+        $avgRating = $totalReviews > 0 ? round($feedbacks->avg('rating'), 2) : 0;
+        $googleRoutedCount = $feedbacks->where('redirected_to_google', true)->count();
+
+        return Inertia::render('Reports/Reviews', [
+            'totalCheckouts' => $totalCheckouts,
+            'totalReviews' => $totalReviews,
+            'avgRating' => $avgRating,
+            'googleRoutedCount' => $googleRoutedCount,
+            'feedbacks' => $feedbacks,
+        ]);
+    }
+
+    public function resolveFeedback(Request $request, GuestFeedback $feedback)
+    {
+        abort_unless($feedback->organization_id === $request->user()->organization_id, 403);
+
+        $data = $request->validate([
+            'manager_note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $feedback->update([
+            'resolution_status' => 'RESOLVED',
+            'manager_note' => $data['manager_note'] ?? $feedback->manager_note,
+        ]);
+
+        return back()->with('success', 'Feedback marked as RESOLVED.');
+    }
 }

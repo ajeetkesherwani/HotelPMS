@@ -1,25 +1,38 @@
 import React from 'react';
 import { Head, Link } from '@inertiajs/react';
 import { UpiQrCode } from '@/Components/UpiQrCode';
-import { Printer } from 'lucide-react';
+import { MessageCircle, Printer } from 'lucide-react';
 
 export default function PrintInvoice({ invoice, isPublic }: { invoice: any; isPublic?: boolean }) {
     const branch = invoice.branch;
     const booking = invoice.booking;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const whatsappReviewLink = booking?.feedback_token
+        ? `https://wa.me/91${(booking?.guest?.mobile ?? '').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(
+            `Namaste ${booking?.guest?.name}! Thank you for staying at ${branch?.name}. Your GST Invoice (${invoice.invoice_number}): ${origin}/g/invoice/${invoice.share_token} | Rate your stay: ${origin}/review/${booking.feedback_token}`
+        )}`
+        : null;
 
     return (
         <div className="min-h-screen bg-slate-100 p-4 print:bg-white print:p-0">
             <Head title={`Invoice ${invoice.invoice_number}`} />
 
-            <div className="max-w-3xl mx-auto mb-3 flex justify-between no-print">
+            <div className="max-w-3xl mx-auto mb-3 flex flex-wrap justify-between gap-2 no-print">
                 {!isPublic ? (
                     <Link href="/billing" className="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold text-slate-700">
                         ← Back to Bills
                     </Link>
                 ) : <div />}
-                <button onClick={() => window.print()} className="px-4 py-1.5 bg-slate-900 text-white rounded text-xs font-semibold flex items-center gap-1.5">
-                    <Printer className="w-4 h-4" /> Print Tax Invoice
-                </button>
+                <div className="flex items-center gap-2">
+                    {!isPublic && whatsappReviewLink && (
+                        <a href={whatsappReviewLink} target="_blank" rel="noreferrer" className="px-3.5 py-1.5 bg-emerald-600 text-white rounded text-xs font-semibold flex items-center gap-1.5">
+                            <MessageCircle className="w-4 h-4" /> Send Checkout Bill &amp; Review Link
+                        </a>
+                    )}
+                    <button onClick={() => window.print()} className="px-4 py-1.5 bg-slate-900 text-white rounded text-xs font-semibold flex items-center gap-1.5">
+                        <Printer className="w-4 h-4" /> Print Tax Invoice
+                    </button>
+                </div>
             </div>
 
             <div className="max-w-3xl mx-auto bg-white border border-slate-200 rounded p-8 text-xs space-y-6 print:border-0">

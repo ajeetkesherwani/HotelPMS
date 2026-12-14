@@ -96,6 +96,16 @@ export default function HousekeepingIndex({ rooms, tickets, lostFounds, onDutySt
                                                 Mark Completed
                                             </button>
                                         </div>
+                                        <select
+                                            defaultValue=""
+                                            onChange={(e) => e.target.value && router.post(`/room-service/${sr.id}/pass`, { reason: e.target.value })}
+                                            className="w-full px-2 py-1.5 text-[11px] border border-amber-300 bg-amber-50 text-amber-900 rounded font-semibold"
+                                        >
+                                            <option value="">Need Backup / Pass Task...</option>
+                                            <option value="Busy in another room">Pass: Busy in another room</option>
+                                            <option value="Out of stock">Pass: Out of stock</option>
+                                            <option value="Need maintenance">Pass: Need maintenance</option>
+                                        </select>
                                     </div>
                                 ))}
 
@@ -127,6 +137,16 @@ export default function HousekeepingIndex({ rooms, tickets, lostFounds, onDutySt
                                                 Mark Fixed
                                             </button>
                                         </div>
+                                        <select
+                                            defaultValue=""
+                                            onChange={(e) => e.target.value && router.post(`/housekeeping/tickets/${tk.id}/pass`, { reason: e.target.value })}
+                                            className="w-full px-2 py-1.5 text-[11px] border border-amber-300 bg-amber-50 text-amber-900 rounded font-semibold"
+                                        >
+                                            <option value="">Need Backup / Pass Task...</option>
+                                            <option value="Busy in another room">Pass: Busy in another room</option>
+                                            <option value="Out of stock">Pass: Out of stock</option>
+                                            <option value="Need maintenance">Pass: Need maintenance</option>
+                                        </select>
                                     </div>
                                 ))}
                             </>

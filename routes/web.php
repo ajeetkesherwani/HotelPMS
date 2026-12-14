@@ -14,6 +14,7 @@ use App\Http\Controllers\RoomBoardController;
 use App\Http\Controllers\ServiceRequestController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\StockHrController;
+use App\Http\Controllers\SuperAdminController;
 use Illuminate\Support\Facades\Route;
 
 // Public Auth Routes
@@ -49,12 +50,18 @@ Route::prefix('g')->group(function () {
     Route::get('/invoice/{token}', [GuestPortalController::class, 'publicInvoice'])->name('guest.invoice');
 });
 Route::get('/guest/{room}', [GuestPortalController::class, 'roomPortal'])->name('guest.room.alias');
+Route::get('/review/{token}', [GuestPortalController::class, 'feedback'])->name('guest.review');
+Route::post('/review/{token}', [GuestPortalController::class, 'submitFeedback'])->name('guest.review.submit');
 
 // Public Dynamic PWA Manifest
 Route::get('/api/manifest/{branchCode}', [PushAndPwaController::class, 'manifest'])->name('pwa.manifest');
 
-// Public OTA iCal Export
+// Public OTA iCal Export & Public Sales Brochure
 Route::get('/ical/{token}.ics', [RateInventoryController::class, 'exportIcal'])->name('ical.export');
+Route::get('/brochure', [SuperAdminController::class, 'publicBrochure'])->name('brochure.public');
+
+// Backend Escalation Cron Worker (runs every 30-60s)
+Route::get('/api/cron/check-task-escalations', [PushAndPwaController::class, 'cronCheckEscalations'])->name('cron.escalations');
 
 // Authenticated PMS Routes
 Route::middleware('auth')->group(function () {
@@ -77,6 +84,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/housekeeping/tickets', [HousekeepingController::class, 'storeTicket'])->name('housekeeping.tickets.store');
         Route::post('/housekeeping/tickets/{ticket}/assign', [HousekeepingController::class, 'assignTicket'])->name('housekeeping.tickets.assign');
         Route::post('/housekeeping/tickets/{ticket}/claim', [HousekeepingController::class, 'claimTicket'])->name('housekeeping.tickets.claim');
+        Route::post('/housekeeping/tickets/{ticket}/pass', [HousekeepingController::class, 'passTicket'])->name('housekeeping.tickets.pass');
         Route::patch('/housekeeping/tickets/{ticket}', [HousekeepingController::class, 'updateTicket'])->name('housekeeping.tickets.update');
         Route::post('/housekeeping/lost-found', [HousekeepingController::class, 'storeLostFound'])->name('housekeeping.lost-found.store');
         Route::post('/housekeeping/lost-found/{lostFound}/return', [HousekeepingController::class, 'returnLostFound'])->name('housekeeping.lost-found.return');
@@ -84,8 +92,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/room-service', [ServiceRequestController::class, 'index'])->name('room-service.index');
         Route::post('/room-service/{serviceRequest}/assign', [ServiceRequestController::class, 'assign'])->name('room-service.assign');
         Route::post('/room-service/{serviceRequest}/claim', [ServiceRequestController::class, 'claim'])->name('room-service.claim');
+        Route::post('/room-service/{serviceRequest}/pass', [ServiceRequestController::class, 'passTask'])->name('room-service.pass');
         Route::patch('/room-service/{serviceRequest}', [ServiceRequestController::class, 'updateStatus'])->name('room-service.update');
         Route::get('/room-service/{serviceRequest}/kot', [ServiceRequestController::class, 'printKot'])->name('room-service.kot');
+        Route::post('/stock-hr/clock-out', [StockHrController::class, 'clockOut'])->name('stock-hr.clock-out');
     });
 
     // Front Desk & Owner Operations
@@ -140,6 +150,9 @@ Route::middleware('auth')->group(function () {
         Route::post('/stock-hr/payroll/pay', [StockHrController::class, 'paySalary'])->name('stock-hr.payroll.pay');
 
         Route::get('/reports', [ReportsController::class, 'index'])->name('reports.index');
+        Route::get('/reports/reviews', [ReportsController::class, 'reviews'])->name('reports.reviews');
+        Route::get('/dashboard/reports/reviews', [ReportsController::class, 'reviews']);
+        Route::post('/reports/reviews/{feedback}/resolve', [ReportsController::class, 'resolveFeedback'])->name('reports.reviews.resolve');
         Route::get('/reports/gstr1', [ReportsController::class, 'exportGstr1'])->name('reports.gstr1');
         Route::get('/reports/form-c', [ReportsController::class, 'exportFormC'])->name('reports.form-c');
 
@@ -153,5 +166,47 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/plan', [SettingsController::class, 'updatePlan'])->name('settings.plan.update');
         Route::post('/settings/sounds', [SettingsController::class, 'updateSounds'])->name('settings.sounds.update');
         Route::post('/settings/sounds/upload', [SettingsController::class, 'uploadSound'])->name('settings.sounds.upload');
+
+        Route::get('/dashboard/settings/facilities', [SettingsController::class, 'facilities'])->name('settings.facilities');
+        Route::get('/settings/facilities', [SettingsController::class, 'facilities']);
+        Route::post('/settings/facilities', [SettingsController::class, 'storeFacility'])->name('settings.facilities.store');
+        Route::post('/settings/facilities/{facility}/toggle', [SettingsController::class, 'toggleFacility'])->name('settings.facilities.toggle');
+        Route::delete('/settings/facilities/{facility}', [SettingsController::class, 'deleteFacility'])->name('settings.facilities.delete');
+
+        Route::get('/dashboard/settings/gallery', [SettingsController::class, 'gallery'])->name('settings.gallery');
+        Route::get('/settings/gallery', [SettingsController::class, 'gallery']);
+        Route::post('/settings/gallery', [SettingsController::class, 'storeGalleryImage'])->name('settings.gallery.store');
+        Route::post('/settings/gallery/{galleryImage}/reorder', [SettingsController::class, 'reorderGalleryImage'])->name('settings.gallery.reorder');
+        Route::delete('/settings/gallery/{galleryImage}', [SettingsController::class, 'deleteGalleryImage'])->name('settings.gallery.delete');
+
+        Route::get('/dashboard/subscription', [SuperAdminController::class, 'ownerSubscription'])->name('owner.subscription');
+        Route::post('/dashboard/subscription/upgrade', [SuperAdminController::class, 'ownerUpgrade'])->name('owner.subscription.upgrade');
+    });
+
+    Route::post('/exit-impersonation', [SuperAdminController::class, 'exitImpersonation'])->name('impersonation.exit');
+
+    // Platform Super Admin Control Plane
+    Route::middleware('super_admin')->prefix('superadmin')->group(function () {
+        Route::get('/', [SuperAdminController::class, 'index'])->name('superadmin.index');
+        Route::get('/tenants', [SuperAdminController::class, 'tenants'])->name('superadmin.tenants');
+        Route::post('/tenants/deploy', [SuperAdminController::class, 'deployHotel'])->name('superadmin.tenants.deploy');
+        Route::post('/tenants/{organization}/plan', [SuperAdminController::class, 'changePlan'])->name('superadmin.tenants.plan');
+        Route::post('/tenants/{organization}/extend', [SuperAdminController::class, 'extendTrial'])->name('superadmin.tenants.extend');
+        Route::post('/tenants/{organization}/payment', [SuperAdminController::class, 'recordPayment'])->name('superadmin.tenants.payment');
+        Route::post('/tenants/{organization}/suspend', [SuperAdminController::class, 'toggleSuspend'])->name('superadmin.tenants.suspend');
+        Route::post('/tenants/{organization}/impersonate', [SuperAdminController::class, 'impersonate'])->name('superadmin.tenants.impersonate');
+
+        Route::get('/plans', [SuperAdminController::class, 'plans'])->name('superadmin.plans');
+        Route::post('/plans', [SuperAdminController::class, 'storePlan'])->name('superadmin.plans.store');
+        Route::patch('/plans/{plan}', [SuperAdminController::class, 'updatePlan'])->name('superadmin.plans.update');
+
+        Route::get('/billing', [SuperAdminController::class, 'billing'])->name('superadmin.billing');
+
+        Route::get('/announcements', [SuperAdminController::class, 'announcements'])->name('superadmin.announcements');
+        Route::post('/announcements', [SuperAdminController::class, 'storeAnnouncement'])->name('superadmin.announcements.store');
+        Route::post('/announcements/{announcement}/toggle', [SuperAdminController::class, 'toggleAnnouncement'])->name('superadmin.announcements.toggle');
+
+        Route::get('/brochure', [SuperAdminController::class, 'brochure'])->name('superadmin.brochure');
+        Route::post('/brochure', [SuperAdminController::class, 'updateBrochure'])->name('superadmin.brochure.update');
     });
 });

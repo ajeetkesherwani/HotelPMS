@@ -8,6 +8,23 @@
     }
 }
 
+.font-editorial {
+    font-family: 'Playfair Display', Georgia, serif;
+}
+
+.font-guest {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+}
+
+/* Hide scrollbars for horizontal snap carousels */
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
 @media print {
     .no-print {
         display: none !important;
